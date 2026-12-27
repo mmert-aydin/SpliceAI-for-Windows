@@ -657,8 +657,33 @@ class CdnaTab(QWidget):
 
     def _on_generate(self):
         """Spec 14 C6: the sample sequence from events given as coordinates; the events become the differences."""
-        build, gene, text = self.build_combo.currentText(), self.gene, self.coords_edit.toPlainText()
-        if not build or gene is None:
+        text = self.coords_edit.toPlainText()
+        build = self.build_combo.currentText() or ca.event_build(text) or ""
+        if not build:
+            QMessageBox.warning(self, t("Generate sequence"), t("Choose the genome build and the gene first."))
+            return
+        if build != self.build_combo.currentText():     # an NC_ accession says which build it is
+            self.build_combo.setCurrentText(build)
+        # The gene the events name themselves (a transcript accession, or an NC_ accession with a position) is the
+        # gene, whatever was entered above.
+        self.coords_status.setText(t("Looking the gene up..."))
+        self.coords_status.setStyleSheet(theme.STATUS_MUTED)
+        self._start(lambda: ca.event_genes(text, self._table(build)), lambda genes: self._generate_for(build, text, genes),
+                    self._generate_failed)
+
+    def _generate_for(self, build, text, genes):
+        if build != self.build_combo.currentText():
+            return
+        named = ""
+        if genes and self.gene not in genes:
+            self.gene_edit.blockSignals(True)
+            self.gene_edit.setText(genes[0].name)
+            self.gene_edit.blockSignals(False)
+            self._genes_found(build, genes[0].name, genes)
+            named = t("Gene {gene} taken from the events' accession or position.", gene=genes[0].name) + " "
+        gene = self.gene
+        if gene is None:
+            self.coords_status.setText("")
             QMessageBox.warning(self, t("Generate sequence"), t("Choose the genome build and the gene first."))
             return
         try:
@@ -668,7 +693,7 @@ class CdnaTab(QWidget):
             return
         fetch = lambda a, b: record[a - 1:b].seq
         self._invalidate_check()                    # the input changes: the last check no longer holds
-        self.coords_status.setText(t("Building the sample sequence..."))
+        self.coords_status.setText(named + t("Building the sample sequence..."))
         self.coords_status.setStyleSheet(theme.STATUS_MUTED)
         self._start(lambda: ca.from_coordinates(text, gene, build, fetch, len(record)), self._generated,
                     self._generate_failed)
@@ -969,6 +994,7 @@ class CdnaTab(QWidget):
         self.events_table.blockSignals(True)
         self.events_table.setRowCount(len(a.events))
         places = ca.difference_places(compat, self.gene)
+        effects = ca.difference_effects(compat, self.gene)
         # Most important first: the applied differences, then the larger ones, then in order along the gene.
         self._event_rows = sorted(range(len(a.events)), key=lambda k: (not a.events[k].apply, -a.events[k].size,
                                                                         a.events[k].start))
@@ -982,7 +1008,7 @@ class CdnaTab(QWidget):
             where = f"{e.start:,}" if e.end <= e.start else f"{e.start:,}..{e.end:,}"
             if e.end < e.start:
                 where = f"before {e.start:,}"
-            values = [e.label or e.kind, location, where, f"{e.size:,}", ca.short_sequence(e.inserted), origin, e.note]
+            values = [(e.label or e.kind) + (f" · {effects[k]}" if effects[k] else ""), location, where, f"{e.size:,}", ca.short_sequence(e.inserted), origin, e.note]
             for col, value in enumerate(values, 1):
                 item = QTableWidgetItem(value)
                 item.setToolTip(value)

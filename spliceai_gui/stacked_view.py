@@ -54,7 +54,7 @@ from .i18n import N_, t
 
 BASE_COLORS = {"A": "#2e9d46", "C": "#2167c4", "G": "#d38a00", "T": "#d1262b", "N": "#8a8a8a", "-": "#ffffff"}
 # Exon identity colours (by the reference exon an exon matches); novel exons are grey and hatched.
-EXON_COLORS = ["#4477AA", "#66CCEE", "#228833", "#CCBB44", "#EE6677", "#AA3377", "#BBBBBB"]
+EXON_COLORS = ["#4477AA", "#66CCEE", "#228833", "#CCBB44", "#009988", "#AA3377", "#BBBBBB"]
 NOVEL = "#555555"
 FOOTER = 34             # px under an exported image, for the research-use note (two lines)
 CHANGED = "#f4b6b6"     # substituted bases, and the gap of deleted ones, in the sample's row

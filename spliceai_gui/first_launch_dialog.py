@@ -17,10 +17,10 @@ complete LICENSE-THIRD-PARTY.md, freely scrollable, no gate) on demand --
 purely optional, never shown automatically, and doesn't affect Accept/
 Decline above in any way; see license_dialog.py.
 """
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QTimer, Qt
 from PySide6.QtGui import QFont, QFontDatabase
 from PySide6.QtWidgets import (
-    QApplication, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout,
+    QApplication, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton, QScrollArea, QVBoxLayout,
 )
 
 from . import config, i18n
@@ -164,7 +164,32 @@ class FirstLaunchDialog(QDialog):
         self.accept_button.clicked.connect(self.accept)
         button_row.addWidget(self.accept_button)
         layout.addLayout(button_row)
+        # After "accept": a bar that fills while the program opens (see load), then the dialog closes by itself.
+        self.load = None                    # load(progress): opens the program; progress(0..100) moves the bar
+        self.loading_label = QLabel()
+        self.loading_bar = QProgressBar()
+        self.loading_bar.setRange(0, 100)
+        for widget in (self.loading_label, self.loading_bar):
+            widget.hide()
+            layout.addWidget(widget)
         self._show_texts()
+
+    def accept(self):
+        if self.load is None or self.loading_bar.isVisible():
+            return super().accept()
+        for widget in (self.decline_button, self.accept_button, self.full_license_button, self.language_combo):
+            widget.setEnabled(False)
+        self.loading_label.setText(t("Starting the program..."))
+        self.loading_label.show()
+        self.loading_bar.show()
+        QTimer.singleShot(30, self._load)       # after the bar has been painted once
+
+    def _load(self):
+        try:
+            self.load(self.loading_bar.setValue)
+        finally:
+            self.loading_bar.setValue(100)
+            super().accept()
 
     def _show_texts(self):
         self.setWindowTitle(t("Welcome to SpliceAI Variant Scoring"))

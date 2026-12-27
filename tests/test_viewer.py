@@ -192,7 +192,7 @@ info = d.event_info
 snv, ins, dele = (next(x for x in info if x["kind"] == kind) for kind in ("SNV", "insertion", "deletion"))
 check("events (spec 16): one description per applied event -- type, size, coordinates, place in the canonical "
       "transcript with c., nearest donor and acceptor",
-      len(info) == 3 and snv["label"].startswith("SNV 1 bp · chr21:") and snv["where"] == "intron 3"
+      len(info) == 3 and snv["label"].startswith("SNV 1 bp · splice donor (intronic) · chr21:") and snv["where"] == "intron 3"
       and "donor of exon 3: 1 bp" in snv["sites"] and snv["c"].startswith("c.") and "+1" in snv["c"]
       and dele["label"].startswith("DEL 80 bp") and dele["where"] == "intron 8" and ins["label"].startswith("INS 70 bp")
       and ins["where"] == "intron 6" and "acceptor of exon 9: 299 bp" in dele["sites"], " | ".join(x["label"] for x in info))
@@ -395,6 +395,38 @@ w.stacked.mouseMoveEvent(type("E", (), {"position": lambda self: QPointF(510, to
                                         "globalPosition": lambda self: QPointF(510, top + 60),
                                         "modifiers": lambda self: Qt.ShiftModifier})())
 check("Shift + hover updates the side panel too", "chr21:" in w.details_panel.toPlainText())
+long_text = "Sample 1: exon 2 of 15\nchange vs the reference: Exon 1 end +223 | p.(Ser85_Lys715delins" + "CysIlePheAsnIleGly" * 40 + ")"
+w.show_details(long_text)
+short_shown = w.details_panel.toPlainText()
+w.full_button.setChecked(True)
+full_shown = w.details_panel.toPlainText()
+w.full_button.setChecked(False)
+check("the side panel shows a long result short, with a button for the full one and back (the button only when "
+      "something was cut)", "\u2026[240 aa]" in short_shown and len(short_shown) < 200 and full_shown == long_text
+      and not w.full_button.isHidden() and w.details_panel.toPlainText() == short_shown
+      and (w.show_details("short") or w.full_button.isHidden()), short_shown)
+# zoom in the exon schematic: wider than the window, panned by the scroll area; back to the whole
+ev = w.exons
+w.tabs.setCurrentIndex(0)      # the clicks above moved to the stacked view; a hidden page keeps its scroll range
+app.processEvents()
+view_w = ev.scroll.viewport().width()
+ev.zoom_by(1.25 ** 4, 100)
+app.processEvents()
+zoomed = (ev.width(), ev.scroll.horizontalScrollBar().maximum() > 0)
+bar = ev.scroll.horizontalScrollBar()
+bar.setValue(bar.maximum() // 2)
+before = bar.value()
+QTest.mousePress(ev, Qt.LeftButton, Qt.NoModifier, QPoint(600, 100))
+QTest.mouseMove(ev, QPoint(500, 100))
+ev.mouseMoveEvent(type("E", (), {"buttons": lambda self: Qt.LeftButton, "globalPosition": lambda self: QPointF(ev.mapToGlobal(QPoint(500, 100))),
+                                 "position": lambda self: QPointF(500, 100)})())
+panned = bar.value() - before
+QTest.mouseRelease(ev, Qt.LeftButton, Qt.NoModifier, QPoint(500, 100))
+ev.zoom_by(1 / ev.zoom)
+app.processEvents()
+check("dragging the zoomed exon schematic pans it (the way the mouse moves)", panned > 50, str(panned))
+check("the exon schematic zooms (wider than the window, scrollable) and returns to the whole",
+      zoomed[0] > 2 * view_w and zoomed[1] and ev.zoom == 1.0 and ev.width() <= view_w + 2, f"{zoomed} {view_w} {ev.width()}")
 w.stacked.show_genomic(exon3.first, exon3.last)
 first = w.stacked.first
 QTest.mousePress(w.stacked, Qt.LeftButton, Qt.NoModifier, QPoint(400, top + 60))

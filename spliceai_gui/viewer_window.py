@@ -124,10 +124,22 @@ class ViewerWindow(QMainWindow):
         self.exon_orientation = QCheckBox(t("Transcript orientation (5'→3')"))
         self.exon_orientation.setChecked(True)
         self.exon_orientation.toggled.connect(self._on_exon_orientation)
-        pl.addWidget(self.exon_orientation)
+        bar = QHBoxLayout()
+        bar.addWidget(self.exon_orientation)
+        bar.addStretch()
+        for text, tip, factor in (("−", t("Zoom out (mouse wheel)"), 0.8), ("+", t("Zoom in (mouse wheel)"), 1.25),
+                                  ("1×", t("Whole schematic"), None)):
+            button = QToolButton()
+            button.setText(text)
+            button.setToolTip(tip)
+            button.clicked.connect(lambda _=False, f=factor: self.exons.zoom_by(f) if f else
+                                   self.exons.zoom_by(1 / self.exons.zoom))
+            bar.addWidget(button)
+        pl.addLayout(bar)
         exon_scroll = QScrollArea()
         exon_scroll.setWidgetResizable(True)
         exon_scroll.setWidget(self.exons)
+        self.exons.scroll = exon_scroll
         pl.addWidget(exon_scroll)
         self.tabs.addTab(page, t("Exon schematic"))
         # 2. The stacked view: tiles are drawn only once it is shown.
@@ -196,6 +208,13 @@ class ViewerWindow(QMainWindow):
         self.gene_heading.setTextInteractionFlags(Qt.TextSelectableByMouse)
         sl.addWidget(self.gene_heading)
         sl.addWidget(self.details_panel, stretch=1)
+        # A long result (a protein change of hundreds of residues) is shown short; this shows all of it, and back.
+        self.full_button = QPushButton(t("Show the full result"))
+        self.full_button.setCheckable(True)
+        self.full_button.setVisible(False)
+        self.full_button.toggled.connect(self._show_full)
+        sl.addWidget(self.full_button)
+        self._details_text = ("", "")           # (short, full) of the plain text shown
         self.splitter.addWidget(side)
         self.splitter.setStretchFactor(0, 1)
         self.splitter.setStretchFactor(1, 0)
@@ -251,11 +270,23 @@ class ViewerWindow(QMainWindow):
         self.whole_button.setIcon(self.style().standardIcon(QStyle.SP_TitleBarNormalButton if back
                                                             else QStyle.SP_TitleBarMaxButton))
 
+    def _show_full(self, full):
+        self.details_panel.setPlainText(self._details_text[1 if full else 0])
+        self.full_button.setText(t("Show the short result") if full else t("Show the full result"))
+
     def show_details(self, content):
         """Plain text, or [(section, [(key, value)])] (the stacked view's) as a compact two-column table."""
         if isinstance(content, str):
-            self.details_panel.setPlainText(content)
+            short = cdna.shorten_residues(content)
+            self._details_text = (short, content)
+            self.full_button.blockSignals(True)
+            self.full_button.setChecked(False)
+            self.full_button.setText(t("Show the full result"))
+            self.full_button.blockSignals(False)
+            self.full_button.setVisible(short != content)
+            self.details_panel.setPlainText(short)
             return
+        self.full_button.setVisible(False)
         cells = []
         for title, pairs in content:
             cells.append(f"<tr><td colspan='2' style='padding-top: 8px;'><b>{html.escape(t(title))}</b></td></tr>")

@@ -77,6 +77,21 @@ class GeneTable:
         hits = [g for g in self.genes if g.chrom == chrom.upper() and g.mask[0] <= end and start <= g.mask[1]]
         return sorted(hits, key=lambda g: (g.canonical is None, g.rule != transcripts.RULE_MANE, g.name))
 
+    def by_accession(self, accession):
+        """Genes that have the RefSeq transcript NM_/NR_ `accession` (version optional) among their transcripts."""
+        if not hasattr(self, "_accessions"):
+            self._accessions = {}
+            for g in self.genes:
+                for t in g.transcripts:
+                    self._accessions.setdefault(t.base_accession.upper(), []).append(g)
+        base = accession.split(".")[0].upper()
+
+        def rank(g):    # the gene it is the reference transcript of, then the gene its symbol names, then the rest
+            t = next(t for t in g.transcripts if t.base_accession.upper() == base)
+            return (g.canonical is None or g.canonical.base_accession.upper() != base, g.name.upper() != t.symbol.upper())
+
+        return sorted(self._accessions.get(base, []), key=rank)
+
     def reference_note(self, gene):
         """(kind, text) for a gene without its MANE Select transcript (spec
         5.3), else (None, None). kind "none": no NM_ at the locus, nothing can
@@ -96,6 +111,45 @@ class GeneTable:
                                   "cDNA and the anchors (transcript start, end and ATG) are taken from {accession}.",
                                   build=self.build, accession=gene.canonical.accession)
         return None, None
+
+
+def event_genes(text, table):
+    """The gene(s) the events of `text` name by themselves: a transcript accession (NM_199189 c.254C>G), or a
+    position -- NC_ accession g. or chrN:position -- inside a gene of the table's build. [] if the first line
+    that names one finds none (or none does)."""
+    from . import coord_events as ce
+
+    for raw in text.splitlines():
+        line = ce.normalize(raw)
+        if not line or line.startswith("#"):
+            continue
+        m = re.search(r"N[MR]_\d+", line, re.IGNORECASE)
+        if m:
+            hits = table.by_accession(m.group())
+        elif (c := ce._HGVS_C.fullmatch(line)) and c.group("gene"):
+            hits = table.find(c.group("gene"))
+        else:
+            hits, g, p = [], ce._HGVS.fullmatch(line), ce._PLAIN.fullmatch(line)
+            if g and g.group("acc").upper() in ce.ACCESSIONS and ce.ACCESSIONS[g.group("acc").upper()][0] == table.build:
+                chrom = ce.ACCESSIONS[g.group("acc").upper()][1]
+                hits = table.at(chrom, int(g.group("a")), int(g.group("b") or g.group("a")))
+            elif p and p.group("kind").strip().lower() in ce.KINDS:
+                chrom = "M" if p.group("chrom").upper() == "MT" else p.group("chrom").upper()
+                a = int(p.group("a").replace(",", ""))
+                hits = table.at(chrom, a, int((p.group("b") or p.group("a")).replace(",", "")))
+        if hits:
+            return hits
+    return []
+
+
+def event_build(text):
+    """The genome build an NC_ accession in `text` belongs to ("hg19" / "hg38"), or None."""
+    from . import coord_events as ce
+
+    for acc in re.findall(r"NC_\d+\.\d+", "\n".join(ce.normalize(x) for x in text.splitlines()), re.IGNORECASE):
+        if acc.upper() in ce.ACCESSIONS:
+            return ce.ACCESSIONS[acc.upper()][0]
+    return None
 
 
 def anchors(gene):
@@ -947,6 +1001,30 @@ def difference_places(compat, gene):
     return out
 
 
+def _effect(reference, e):
+    """snv_effect for a substitution, indel_effect for the small coding indels, "" otherwise."""
+    return cdna.snv_effect(reference, e.start, e.inserted) if e.kind == "SNV" else cdna.indel_effect(reference, e)
+
+
+def _event_effect(compat, gene, e, cache):
+    """_effect on the transcript an HGVS c. line named (else the gene's reference transcript); cache {accession: CDNA}."""
+    t = next((t for t in gene.transcripts if t.accession == e.transcript), None) or gene.canonical
+    if t is None:
+        return ""
+    if t.accession not in cache:
+        r0, seq = compat.region[0], compat.ref_seq
+        cache[t.accession] = cdna.reference(lambda a, b: seq[a - r0:b - r0 + 1], t)
+    return _effect(cache[t.accession], e)
+
+
+def difference_effects(compat, gene):
+    """One text per difference of compat, before any run: what it does to the protein of the transcript it was
+    given on (cdna.snv_effect / indel_effect: "missense p.(Ser85Cys)", "nonsense ...", "frameshift ...", "intronic"),
+    "" where it can't be said."""
+    cache = {}
+    return [_event_effect(compat, gene, e, cache) for e in compat.alignment.events]
+
+
 def compat_card(compat, gene):
     """Spec 17 item 3: the compatibility summary, [(label, text)]: identity, the covered region with what is
     missing of the transcript, the orientation (information, never a warning) and the number of differences.
@@ -1021,14 +1099,15 @@ def event_summary(result):
     chrom = "chr" + result.gene.chrom
     by_kind = {(t.kind, t.rank): t for t in result.transcripts}
     sample, wt = by_kind.get(("Patient", 1)), by_kind.get(("WT predicted", 1))
-    out = []
+    out, effect_cache = [], {}
     for e in (e for e in result.compat.alignment.events if e.apply):
         lo, hi = (e.end, e.start) if e.end < e.start else (e.start, e.end)
         size = max(e.end - e.start + 1, len(e.inserted))
         coords = f"{chrom}:{lo:,}_{hi:,}" if e.end < e.start else (
             f"{chrom}:{lo:,}" if lo == hi else f"{chrom}:{lo:,}-{hi:,}")
         where, c_range, sites = event_location(result, e)
-        label = " · ".join(x for x in (f"{ABBREVIATION.get(e.kind, e.kind.upper())} {size:,} bp", coords,
+        effect_text = _event_effect(result.compat, result.gene, e, effect_cache)
+        label = " · ".join(x for x in (f"{ABBREVIATION.get(e.kind, e.kind.upper())} {size:,} bp", effect_text, coords,
                                        where + (f" ({c_range})" if c_range else ""), sites) if x)
         origin, sources = event_origin(e, chrom, result.compat.ref_seq, result.compat.region[0])
         effect = ""

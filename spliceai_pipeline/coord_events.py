@@ -19,6 +19,7 @@ or HGVS c. on a transcript of the gene (the accession is optional: without it
 the gene's reference transcript is meant), in the transcript's own orientation
 and numbering, intronic offsets and UTR positions included:
 
+    NEK10 c.3246dup                             (a gene symbol instead of the accession: its reference transcript)
     NM_000425.3:c.625C>A                        (the colon, the version and a (GENE) after the accession are optional;
                                                  also c.625_627del, dup, inv, delins, c.624_625insACG)
     c.1234+5G>A    c.-12C>T    c.*20del
@@ -29,6 +30,7 @@ the reference is still checked: every position on the chromosome and in the
 region analysed for the gene, no N, and any reference bases given (deleted
 bases, a substitution's reference) equal to the FASTA's.
 """
+import difflib
 import re
 from dataclasses import dataclass
 
@@ -67,10 +69,34 @@ _HGVS = re.compile(r"(?P<acc>NC_\d+\.\d+)\s*:\s*g\.(?P<a>\d+)(?:_(?P<b>\d+))?"
                    re.IGNORECASE)
 
 
-_HGVS_C = re.compile(r"(?:(?P<acc>N[MR]_\d+(?:\.\d+)?)(?:\([^)]*\))?\s*:?\s*)?c\.(?P<a>[-*]?\d+(?:[+-]\d+)?)"
+_HGVS_C = re.compile(r"(?:(?P<gene>[A-Za-z][A-Za-z0-9-]*)\s*:?\s*)?(?:(?P<acc>N[MR]_\d+(?:\.\d+)?)(?:\([^)]*\))?\s*:?\s*)?c\.(?P<a>[-*]?\d+(?:[+-]\d+)?)"
                      r"(?:_(?P<b>[-*]?\d+(?:[+-]\d+)?))?"
                      r"(?:(?P<op>delins|del|dup|inv|ins)(?P<seq>[ACGTN]*)|(?P<sub_ref>[ACGT])>(?P<sub_alt>[ACGT]))",
                      re.IGNORECASE)
+
+
+_OPS = r"(?:delins|del|dup|inv|ins)"
+
+
+def normalize(line):
+    """A line with the usual slips undone, so the patterns below can stay strict: stray spaces (also non-breaking
+    and zero-width), other dashes, > spelled as → or &gt;, NM152534.5 / nm 152534 / NM-152534 as NM_152534.5,
+    "c .625 C > A", "c.625_627 del", "c.3246 dup", a space before the version dot, a trailing dot or comma."""
+    line = line.replace("&gt;", ">").replace("→", ">").replace("＞", ">")
+    line = re.sub(r"[\u200b\u200c\u200d\ufeff]", "", line).replace("\u00a0", " ")
+    line = re.sub(r"[\u2010-\u2015\u2212]", "-", line)
+    line = re.sub(r"\s+", " ", line).strip().rstrip(".,;")
+    line = re.sub(r"\b(N[MRC])[\s_-]*(\d+)\s*\.\s*(\d+)", r"\1_\2.\3", line, flags=re.I)
+    line = re.sub(r"\b(N[MRC])[\s_-]*(\d{4,})", r"\1_\2", line, flags=re.I)
+    line = re.sub(r"\b([cg])\s*\.\s*(?=[-*]?\d)", lambda m: m.group(1).lower() + ".", line, flags=re.I)
+    line = re.sub(r"\bexon\s*\d+\b[\s,;:]*", "", line, flags=re.I)             # "Exon 35" in a pasted report line
+    line = re.sub(r"[\s(,;]+\(?p\.\S*$", "", line)                              # a trailing protein change: p.Lys1083*
+    if re.search(r"\b[cg]\.", line):
+        line = re.sub(r"\s*>\s*", ">", line)
+        line = re.sub(r"(\d)\s*([_+-])\s*(?=[-*]?\d)", r"\1\2", line)
+        line = re.sub(r"(\d|[ACGT])\s+(?=" + _OPS + r"\b|[ACGT]>)", r"\1", line, flags=re.I)
+        line = re.sub(r"\b(" + _OPS + r")\s+(?=[ACGTN]+\b)", r"\1", line, flags=re.I)
+    return line
 
 
 @dataclass
@@ -83,6 +109,8 @@ class CoordEvent:
     end: int
     sequence: str = ""  # inserted bases (insertion, delins, SNV's alternative)
     ref: str = ""       # reference bases given, to check
+    transcript: str = ""    # accession of the transcript a c. line was read on
+    note: str = ""      # what was adapted (another version of the transcript), shown in the differences table
 
 
 def parse(text, build, transcript=None, fetch=None):
@@ -92,7 +120,7 @@ def parse(text, build, transcript=None, fetch=None):
     the reference transcript first) and fetch(a, b) for the chromosome."""
     out = []
     for n, raw in enumerate(text.splitlines(), 1):
-        line = raw.strip()
+        line = normalize(raw)
         if not line or line.startswith("#"):
             continue
         m = _HGVS.fullmatch(line)
@@ -104,11 +132,14 @@ def parse(text, build, transcript=None, fetch=None):
             out.append(_hgvs_c(n, line, m, transcript, fetch))
             continue
         m = _PLAIN.fullmatch(line)
-        if not m or m.group("kind").strip().lower() not in KINDS:
+        word = m.group("kind").strip().lower() if m else ""
+        if m and word not in KINDS:          # a slip in the word ("delition", "duplcation") -> the closest one
+            word = next(iter(difflib.get_close_matches(word, KINDS, 1, 0.75)), word)
+        if not m or word not in KINDS:
             raise ValueError(tx("Line {n} ({line}): not an event like \"deletion chr17:17228330-17228462\", "
                                 "\"insertion chr17:17228330 ACGT\" or NC_000017.11:g.17228330_17228462del.", n=n,
                                 line=repr(line)))
-        kind = KINDS[m.group("kind").strip().lower()]
+        kind = KINDS[word]
         if m.group("inv") and kind == "duplication":
             kind = "inverted duplication"
         a = int(m.group("a").replace(",", ""))
@@ -171,7 +202,11 @@ def _hgvs_c(n, line, m, transcripts, fetch):
 
     if not transcripts:
         raise ValueError(tx("Line {n}: an HGVS c. position needs the gene to be chosen first.", n=n))
-    acc = (m.group("acc") or "").upper()
+    acc, note = (m.group("acc") or "").upper(), ""
+    gene = m.group("gene")
+    if gene and not any(gene.upper() in (t.symbol.upper(), getattr(t, "gene", "").upper()) for t in transcripts):
+        raise ValueError(tx("Line {n}: {gene} isn't the chosen gene ({known}).", n=n, gene=gene,
+                            known=transcripts[0].symbol))
     if acc:
         base = acc.split(".")[0]
         hits = [t for t in transcripts if t.base_accession == base]
@@ -180,8 +215,8 @@ def _hgvs_c(n, line, m, transcripts, fetch):
                                 acc=acc, known=", ".join(t.accession for t in transcripts[:6])))
         transcript = hits[0]
         if "." in acc and transcript.accession != acc:
-            raise ValueError(tx("Line {n}: the table has {have}, not {acc}; the version matters for c. numbering.",
-                                n=n, have=transcript.accession, acc=acc))
+            note = tx("{acc} isn't in the table; {have} was used (check that its c. numbering is the same).",
+                      acc=acc, have=transcript.accession)
     else:
         transcript = transcripts[0]
     if transcript.cds is None:
@@ -199,22 +234,22 @@ def _hgvs_c(n, line, m, transcripts, fetch):
     if m.group("sub_ref"):
         if m.group("b"):
             raise ValueError(tx("Line {n}: a substitution is at one position.", n=n))
-        return CoordEvent(n, line, "SNV", chrom, a, a, sequence=flip(m.group("sub_alt")), ref=flip(m.group("sub_ref")))
+        return CoordEvent(n, line, "SNV", chrom, a, a, sequence=flip(m.group("sub_alt")), ref=flip(m.group("sub_ref")), note=note, transcript=transcript.accession)
     op, seq = m.group("op").lower(), m.group("seq").upper()
     if op == "ins":
         if b - a != 1 or not seq:
             raise ValueError(tx("Line {n}: a c. insertion names the two bases it lies between (c.100_101insACGT; in "
                                 "an intron, both positions next to each other) and the inserted bases.", n=n))
-        return CoordEvent(n, line, "insertion", chrom, a, a, sequence=flip(seq))
+        return CoordEvent(n, line, "insertion", chrom, a, a, sequence=flip(seq), note=note, transcript=transcript.accession)
     if op == "delins":
         if not seq:
             raise ValueError(tx("Line {n}: delins needs the inserted bases.", n=n))
-        return CoordEvent(n, line, "delins", chrom, a, b, sequence=flip(seq))
+        return CoordEvent(n, line, "delins", chrom, a, b, sequence=flip(seq), note=note, transcript=transcript.accession)
     kind = {"del": "deletion", "dup": "duplication", "inv": "inversion"}[op]
     if seq and len(seq) != b - a + 1:
         raise ValueError(tx("Line {n}: {bases} bases given for {positions:,} positions.", n=n, bases=len(seq),
                             positions=b - a + 1))
-    return CoordEvent(n, line, kind, chrom, a, b, ref=flip(seq) if seq else "")
+    return CoordEvent(n, line, kind, chrom, a, b, ref=flip(seq) if seq else "", note=note, transcript=transcript.accession)
 
 
 def to_events(parsed, chrom, region, fetch, chrom_length):
@@ -266,7 +301,8 @@ def to_events(parsed, chrom, region, fetch, chrom_length):
             ev = Event("complex", e.start, ref, e.sequence, e.start, e.end, e.sequence, max(size, len(e.sequence)))
         else:
             ev = Event("SNV", e.start, ref, e.sequence, e.start, e.start, e.sequence, 1)
-        ev.apply, ev.note = True, note
+        ev.transcript = e.transcript
+        ev.apply, ev.note = True, note + ("; " + e.note if e.note else "")
         events.append(ev)
     events.sort(key=lambda x: (x.start, x.end))
     for a, b in zip(events, events[1:]):

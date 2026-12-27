@@ -104,12 +104,28 @@ same.append(parse(f"{gene.canonical.accession}:c.187{b0}>A" if b0 != "A" else f"
 check("HGVS c. written as people write it: the colon, the version and a (GENE) are optional (NM_199189 c.254C>G)",
       len(set(same)) == 1 and parse(f"nm_022136 c.187{b0.lower()}>{'a' if b0 != 'A' else 'c'}")[0].start == same[0],
       str(same))
+# slips: spaces, another version of the transcript, no underscore, > spelled out, a misspelt kind
+sloppy = [f"  {gene.canonical.accession.split('.')[0].replace('_', '')}.99  c . 187 {b0} > {'A' if b0 != 'A' else 'C'} ",
+          f"{gene.canonical.accession}: c.187{b0}&gt;{'A' if b0 != 'A' else 'C'}.", f"nm-{base_acc[3:]} c.187 {b0}>{'A' if b0 != 'A' else 'C'}"]
+got = [parse(x)[0] for x in sloppy]
+check("HGVS c. with slips: stray spaces, NM152534-style, another version (used, with a note), > as &gt;",
+      len({g.start for g in got}) == 1 and got[0].start == same[0] and "was used" in got[0].note and not got[1].note,
+      str([(g.start, g.note) for g in got]))
+alt0 = 'A' if b0 != 'A' else 'C'
+check("a gene symbol instead of the accession (SAMSN1 c.187..., samsn1:c.187...) reads like the accession and names the gene; "
+      "another gene's symbol is refused",
+      parse(f"{gene.name} c.187{b0}>{alt0}")[0].start == same[0] and parse(f"{gene.name.lower()}:c.187{b0}>{alt0}")[0].start == same[0]
+      and ca.event_genes(f"{gene.name} c.187{b0}>{alt0}", table)[0].name == gene.name
+      and raises(lambda: parse(f"BRCA2 c.187{b0}>{alt0}"), "isn't the chosen gene"), "")
+check("a pasted report line reads: gene, accession, 'Exon 35', c. change and the p. change after it are ignored",
+      parse(f"{gene.name} {gene.canonical.accession} Exon 3  c.187{b0}>{alt0} p.Gly63*")[0].start == same[0], "")
+check("a misspelt kind word still reads (delition chr1:100-110 -> deletion); nonsense still refuses",
+      ce.parse("delition chr1:100-110", "hg38")[0].kind == "deletion" and raises(lambda: ce.parse("xyzzy chr1:100", "hg38"), "not an event"), "")
 acc = gene.canonical.accession
 wrong = "A" if ref.sequence[ref.c1 + 186] != "A" else "C"
 check("HGVS c. refusals: a wrong reference base (checked against the chromosome), another version, an unknown "
       "accession, no gene, position 0, a position past the transcript, a non-coding transcript, an unpaired insertion",
       raises(lambda: ca.from_coordinates(f"c.187{wrong}>G", gene, "hg38", fetch, len(record)), "the reference at chr21:")
-      and raises(lambda: parse(f"{acc.split('.')[0]}.99:c.187G>T"), "the version matters")
       and raises(lambda: parse("NM_999999.1:c.187G>T"), "isn't a transcript of this gene")
       and raises(lambda: ce.parse("c.187G>T", "hg38"), "needs the gene to be chosen first")
       and raises(lambda: parse("c.0G>T"), "no position 0")
@@ -136,6 +152,48 @@ for k in range(60, len(ref.protein)):
 n_codon, c_pos, c_ref, c_alt = codon
 line = f"{acc}:c.{c_pos}{c_ref}>{c_alt}"
 compat = ca.from_coordinates(line, gene, "hg38", fetch, len(record))
+effect = ca.difference_effects(compat, gene)[0]
+other = {}
+exons_sorted = sorted(gene.canonical.exons)
+for label, x_ in (("intron", (exons_sorted[0][1] + exons_sorted[1][0]) // 2), ("donor", gene.canonical.exons[0][1] + 1 if False else
+                  (exons_sorted[-1][0] - 1 if gene.canonical.strand == "-" else exons_sorted[0][1] + 1)),
+                  ("5utr", cdna.genomic_of_index(ref, ref.c1 - 3)), ("3utr", cdna.genomic_of_index(ref, ref.c_end + 2)),
+                  ("outside", gene.canonical.start - 5000)):
+    other[label] = cdna.snv_effect(ref, x_, next(b for b in "ACGT" if b != fetch(x_, x_)))
+check("what a substitution does, shown with SNV in the differences table: nonsense / intronic / splice donor / UTRs / "
+      "outside the transcript", effect == f"nonsense p.({cdna.seq3(ref.protein[n_codon - 1])}{n_codon}Ter)"
+      and other == {"intron": "intronic", "donor": "splice donor (intronic)", "5utr": "5'UTR", "3utr": "3'UTR",
+                    "outside": "outside the transcript"}, f"{effect} {other}")
+missense = next(cdna.snv_effect(ref, cdna.genomic_of_index(ref, ref.c1 + 70), a_) for a_ in "ACGT"
+                if cdna.snv_effect(ref, cdna.genomic_of_index(ref, ref.c1 + 70), a_).startswith(("missense", "synonymous")))
+check("...and missense / synonymous with the amino acids", missense.startswith(("missense p.(", "synonymous p.(")), missense)
+# a one-base dup: the label says what it does to the protein (nonsense when the shifted frame stops at once)
+from Bio.Seq import Seq
+seen_dup = {}
+for n_ in range(100, 700):
+    j = ref.c1 + n_ - 1
+    new = ref.sequence[:j + 1] + ref.sequence[j] + ref.sequence[j + 1:]
+    prot = str(Seq(new[ref.c1:len(new) - (len(new) - ref.c1) % 3]).translate(to_stop=True))
+    kind = "nonsense" if ref.protein.startswith(prot) and len(prot) < len(ref.protein) else "frameshift"
+    if kind in seen_dup:
+        continue
+    c_ = ca.from_coordinates(f"{acc}:c.{n_}dup", gene, "hg38", fetch, len(record))
+    seen_dup[kind] = (ca.difference_effects(c_, gene)[0], n_)
+    if len(seen_dup) == 2:
+        break
+check("a one-base dup: 'nonsense p.(...Ter)' when the shifted frame stops at once, else 'frameshift p.(...fs...)'",
+      seen_dup.get("nonsense", ("",))[0].startswith("nonsense p.(") and seen_dup.get("frameshift", ("",))[0].startswith("frameshift p.("),
+      str(seen_dup))
+# the gene the events name themselves
+x_snv = cdna.genomic_of_index(ref, ref.c1 + 186)
+check("the gene from the events: a transcript accession (with or without version), an NC_ accession with a position, "
+      "chrN:position; the build from an NC_ accession; nothing named, nothing found",
+      table.by_accession("NM_022136")[0].name == "SAMSN1" == ca.event_genes("NM_022136.5 c.187G>T", table)[0].name
+      and ca.event_genes(f"# a comment\nNC_000021.9:g.{x_snv}{fetch(x_snv, x_snv)}>A", table)[0].name == "SAMSN1"
+      and ca.event_genes(f"deletion chr21:{x_snv}-{x_snv + 5}", table)[0].name == "SAMSN1"
+      and ca.event_genes("NC_000021.8:g.1del", table) == [] and ca.event_genes("# nothing", table) == []
+      and ca.event_build("NC_000021.9:g.1del") == "hg38" and ca.event_build("NC_000021.8:g.1del") == "hg19"
+      and ca.event_build("NM_022136 c.1A>T") is None)
 result = ca.run_analysis("hg38", gene, compat, scores, fetch, table)
 by = {(t.kind, t.rank): t for t in result.transcripts}
 wt1 = by[("WT predicted", 1)]
@@ -163,6 +221,11 @@ check("the protein effect text: the HGVS p., the NMD expectation, empty for the 
       "NMD expected" in ca.protein_effect(nonsense) and ca.protein_effect(ref_t) == ""
       and ca.protein_effect(wt1) == "", ca.protein_effect(nonsense))
 
+long_p = "p.(Ser85_Lys715delins" + "CysIlePheAsnIleGlySerArg" * 30 + ")"
+check("the short form of a long protein change: a long run of residues cut to the first three with the count, a short "
+      "change and a frameshift's Ter left alone", cdna.shorten_residues(long_p) == "p.(Ser85_Lys715delinsCysIlePhe\u2026[240 aa])"
+      and cdna.shorten_residues("p.(Gly63Ter)") == "p.(Gly63Ter)" == cdna.shorten_residues("p.(Gly63Ter)")
+      and cdna.shorten_residues("p.(Arg20ValfsTer3)") == "p.(Arg20ValfsTer3)", cdna.shorten_residues(long_p))
 # the drawings
 from PySide6.QtGui import QImage, QPainter  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
@@ -190,7 +253,7 @@ check("exon schematic: the protein effect is said over the sample row, and the s
 # what is drawn: past the stop the exon is a thin bar -- at the top of the row's line the pixel is background there
 # but the exon's colour in a translated one
 n_rows = rows.index(row)
-y_top = 18 + 34 + sum(20 + 6 + (15 if r["compare"] else 0) for r in rows[:n_rows]) + (15 if row["compare"] else 0) + 3 + 1
+y_top = 18 + 34 + sum(28 + 16 + (15 if r["compare"] else 0) for r in rows[:n_rows]) + (15 if row["compare"] else 0) + 3 + 1
 image = QImage(6000, max(view.content_height(), 100), QImage.Format_ARGB32)       # wide: the exons are a few pixels at 1200
 p = QPainter(image)
 view.paint(p, 6000)
@@ -202,11 +265,15 @@ for rect, (_row, number, e, ident) in exon_boxes:
     # anywhere along the exon: the stop's exon is translated only on the side before the stop
     full = any(image.pixelColor(x, y_top) != background for x in range(int(rect.left()) + 1, int(rect.right())))
     drawn.append((number, full, rect.width()))
-check("exon schematic: the translated exons are full height at the row's top edge, the exons after the stop are thin",
+last_coding = max(n for n, part in enumerate(parts, 1) if part["coding"])
+check("exon schematic: the translated exons and the exons after the stop (red, striped) are full height, UTR-only "
+      "exons before the start stay thin",
       len(drawn) == len(parts) and any(not parts[n - 1]["coding"] for n, _f, _w in drawn)
       and any(full for number, full, width in drawn if parts[number - 1]["coding"] and width > 6)
       and all(full for number, full, width in drawn if parts[number - 1]["coding"] and width > 6)
-      and not any(full for number, full, width in drawn if not parts[number - 1]["coding"]), str(drawn))
+      and all(full for number, full, width in drawn if number > last_coding and width > 6)
+      and not any(full for number, full, width in drawn if number < last_coding and not parts[number - 1]["coding"]),
+      str(drawn))
 
 stacked_rows = {r.name: r for r in data.rows}
 srow = stacked_rows[f"Sample {nonsense.rank}"]

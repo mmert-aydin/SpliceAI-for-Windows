@@ -633,8 +633,8 @@ TR = {
         'Satır {n}: bir HGVS c. konumu için önce genin seçilmesi gerekir.',
     "Line {n}: {acc} isn't a transcript of this gene in the table ({known}).":
         'Satır {n}: {acc}, tablodaki bu genin bir transkripti değil ({known}).',
-    'Line {n}: the table has {have}, not {acc}; the version matters for c. numbering.':
-        'Satır {n}: tabloda {acc} değil {have} var; c. numaralandırması için sürüm önemlidir.',
+    "{acc} isn't in the table; {have} was used (check that its c. numbering is the same).":
+        'Tabloda {acc} yok; {have} kullanıldı (c. numaralandırmasının aynı olduğunu kontrol edin).',
     'Line {n}: {acc} is non-coding, so it has no c. numbering.':
         'Satır {n}: {acc} kodlamayan bir transkripttir, bu nedenle c. numaralandırması yoktur.',
     'Line {n}: {why}':
@@ -645,6 +645,10 @@ TR = {
         'Gri harfler: çevrilmeyen kısım (UTR bölgeleri ve stop kodonundan sonrası).',
     'HGVS c. notation on a transcript of the gene is also accepted, in the transcript\'s own orientation and numbering, with or without its accession: NM_000425.3:c.625C>A, c.625C>A, c.625_627del, c.624_625insACG, c.100dup, c.123+5G>A (intronic), c.-12C>T (5\'UTR) or c.*20del (3\'UTR). The accession must be one of the gene\'s transcripts in the table, with the version it has there; without an accession, the reference transcript is meant. For a minus-strand gene the bases are converted to the chromosome\'s strand, and the reference bases given (c.625C>A) are checked as for g. notation.\n\n':
         'Genin bir transkriptine göre HGVS c. gösterimi de kabul edilir; transkriptin kendi yönü ve numaralandırması kullanılır, erişim numarası yazılabilir ya da yazılmayabilir: NM_000425.3:c.625C>A, c.625C>A, c.625_627del, c.624_625insACG, c.100dup, c.123+5G>A (intronik), c.-12C>T (5\'UTR) ya da c.*20del (3\'UTR). Erişim numarası, genin tablodaki transkriptlerinden biri olmalı ve tablodaki sürümüyle yazılmalıdır; yazılmazsa referans transkript kastedilir. Eksi iplikteki genlerde bazlar kromozomun ipliğine çevrilir; verilen referans bazları (c.625C>A) g. gösteriminde olduğu gibi kontrol edilir.\n\n',
+    "Gene {gene} taken from the events' accession or position.":
+        'Gen {gene}, olayların erişim numarasından ya da konumundan alındı.',
+    'The gene does not have to be entered for events that name it: a transcript accession (NM_199189 c.254C>G) or a position with an NC_ accession or chrN:position finds the gene itself, replacing another one entered, and an NC_ accession also chooses the genome build when none is chosen. A transcript accession alone does not say the build; choose it.\n\n':
+        'Geni belirten olaylar için gen girmek gerekmez: bir transkript erişim numarası (NM_199189 c.254C>G) ya da NC_ erişim numarası veya chrN:konum ile verilen bir konum geni kendisi bulur, girilmiş başka bir geni de değiştirir; NC_ erişim numarası ayrıca genom sürümü seçilmemişse onu da seçer. Yalnızca transkript erişim numarası sürümü belirtmez, sürümü siz seçin.\n\n',
     'Line {n}: delins needs the inserted bases.':
         'Satır {n}: delins için eklenen bazlar gerekir.',
     'Line {n}: {bases} bases given for {positions:,} positions.':
@@ -735,6 +739,22 @@ TR = {
         'referansa göre ({accession}): {status}',
     'vs WT predicted 1: {status}':
         "WT predicted 1'e göre: {status}",
+    'Zoom out (mouse wheel)':
+        'Uzaklaştır (fare tekerleği)',
+    'Zoom in (mouse wheel)':
+        'Yakınlaştır (fare tekerleği)',
+    'Whole schematic':
+        'Şemanın tamamı',
+    'Starting the program...':
+        'Program başlatılıyor...',
+    '{row}: this exon of the reference is missing here':
+        '{row}: referansın bu ekzonu burada yok',
+    "Line {n}: {gene} isn't the chosen gene ({known}).":
+        'Satır {n}: {gene} seçili gen değil ({known}).',
+    'Show the full result':
+        'Tam sonucu göster',
+    'Show the short result':
+        'Kısa sonucu göster',
     'change vs the reference: {change}':
         'referansa göre değişiklik: {change}',
     # --- first_launch_dialog.py

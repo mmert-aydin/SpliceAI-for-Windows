@@ -245,7 +245,11 @@ COORDS_HELP_TEXT = (
                  "without an accession, the reference transcript is meant. For a minus-strand gene the bases are "
                  "converted to the chromosome's strand, and the reference bases given (c.625C>A) are checked as for "
                  "g. notation.\n"
-                 "\n") + GENERAL_NOTES[2]
+                 "\n") + t("The gene does not have to be entered for events that name it: a transcript accession "
+                           "(NM_199189 c.254C>G) or a position with an NC_ accession or chrN:position finds the gene "
+                           "itself, replacing another one entered, and an NC_ accession also chooses the genome build "
+                           "when none is chosen. A transcript accession alone does not say the build; choose it.\n"
+                           "\n") + GENERAL_NOTES[2]
 )
 COORDINATES_HELP_TEXT = (
     t("Optional. A range, such as chr7:117,480,025-117,668,665, restricts the alignment to that part of the "

@@ -147,6 +147,7 @@ class Event:
     microhomology: str = ""             # bases the breakpoints can slide over (left-aligned here)
     breakpoints: list = field(default_factory=list)     # [[first, last] possible place of each breakpoint]
     blocks: list = field(default_factory=list)          # [[q0, q1, ref_start, ref_end, +1/-1]]: inserted bases' sources
+    transcript: str = ""                # a c. line's transcript accession (the protein effect is told on it)
 
 
 @dataclass

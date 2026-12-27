@@ -36,6 +36,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 from .app_paths import app_root_dir
 from .control import RunCancelled
@@ -153,7 +154,29 @@ def sibling_java_dir(snpeff_dir):
     return candidate if os.path.isdir(candidate) else None
 
 
+_find_java_cache = {}   # key -> (time, exe or exception)
+
+
 def find_java(snpeff_dir=None):
+    """Memoised front of _find_java: the GUI asks ~20 times while it is being built, and every ask
+    walked PATH and the JDK folders again (seconds on a slow disk). A found java is kept; "none" for 3 s
+    only. The key holds the app's own java folders, so a finished download is seen at once."""
+    key = (snpeff_dir, private_java_exe(), private_java_exe(sibling_java_dir(snpeff_dir)))
+    hit = _find_java_cache.get(key)
+    if hit and (not isinstance(hit[1], Exception) or time.monotonic() - hit[0] < 3):
+        if isinstance(hit[1], Exception):
+            raise hit[1]
+        return hit[1]
+    try:
+        exe = _find_java(snpeff_dir)
+    except JavaNotFoundError as exc:
+        _find_java_cache[key] = (time.monotonic(), exc)
+        raise
+    _find_java_cache[key] = (time.monotonic(), exe)
+    return exe
+
+
+def _find_java(snpeff_dir=None):
     """Locates a java executable satisfying MIN_JAVA_VERSION, without modifying
     system PATH/environment. Checks, in order: the app's own runtime in
     DEFAULT_JAVA_DIR (installed by "Download SnpEff..." when needed), the java

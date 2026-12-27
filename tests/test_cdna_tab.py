@@ -171,8 +171,10 @@ tab.check_button.click()
 wait("the compatibility check", lambda: tab.compat is not None, 120)
 check("check: the report and both differences; the 70 bp insertion applied by default, the SNV not",
       "Identity" in tab.report_label.text() and tab.events_table.rowCount() == 2
-      and sorted((tab.events_table.item(i, 1).text(), tab.events_table.item(i, 0).checkState() == Qt.Checked)
-                 for i in range(2)) == [("SNV", False), ("insertion (novel sequence)", True)], tab.report_label.text()[:200])
+      and sorted((tab.events_table.item(i, 1).text().split(" · ")[0], tab.events_table.item(i, 0).checkState() == Qt.Checked)
+                 for i in range(2)) == [("SNV", False), ("insertion (novel sequence)", True)]
+      and any(tab.events_table.item(i, 1).text() == "SNV · splice donor (intronic)" for i in range(2)),
+      " | ".join(tab.events_table.item(i, 1).text() for i in range(2)))
 check("check: an estimate of the run time is shown, and Run is enabled", "Estimated run time" in tab.estimate_label.text()
       and tab.run_button.isEnabled(), tab.estimate_label.text())
 card = tab.report_label.text()
@@ -202,7 +204,7 @@ check("the copy action puts the whole inserted sequence on the clipboard", app.c
 widest = tab.events_table.fontMetrics().horizontalAdvance("insertion (novel sequence)")
 check("the Type column isn't cut off", tab.events_table.columnWidth(1) >= widest,
       f"{tab.events_table.columnWidth(1)} px for {widest} px of text")
-snv_row = next(i for i in range(2) if tab.events_table.item(i, 1).text() == "SNV")
+snv_row = next(i for i in range(2) if tab.events_table.item(i, 1).text().startswith("SNV"))
 tab.events_table.item(snv_row, 0).setCheckState(Qt.Checked)
 check("ticking Apply chooses the SNV too", all(e.apply for e in tab.compat.alignment.events))
 tab.run_button.click()
@@ -430,6 +432,35 @@ check("Cancel stops a run (here while the reference is computed live)", tab.prog
 check("help texts: what the tab does, RNA confirmation, relative scores as rankings, typical use (from the same "
       "texts as the introduction)", all(k in cdna_help.TAB_HELP_TEXT + results_help
                                         for k in ("RNA (cDNA)", "a ranking", "typical use", "ATG")))
+
+# --- the gene named by the events themselves -----------------------------------------------------------
+tab.build_combo.setCurrentText("hg38")
+app.processEvents()
+tab.gene_edit.blockSignals(True)
+tab.gene_edit.setText("")
+tab.gene_edit.blockSignals(False)
+tab.gene, tab.genes, tab.compat = None, [], None
+tab.input_tabs.setCurrentIndex(0)
+tab.coords_edit.setPlainText("NM_022136 c.187G>T")
+tab.generate_button.click()
+wait("the gene from the accession", lambda: tab.compat is not None or "isn't" in tab.coords_status.text(), 120)
+check("From coordinates with no gene entered: a transcript accession (NM_022136 c.187G>T, no colon, no version) finds "
+      "the gene, enters it and builds the sample", tab.gene is not None and tab.gene.name == "SAMSN1"
+      and tab.gene_edit.text() == "SAMSN1" and tab.compat is not None
+      and "nonsense" in tab.events_table.item(0, 1).text(), f"{tab.coords_status.text()} | {tab.gene_edit.text()}")
+x_nc = s_gene.canonical.exons[0][0] + 3
+base_nc = fa[x_nc - 1:x_nc].seq.upper()
+tab.build_combo.setCurrentIndex(-1)
+app.processEvents()
+tab.gene, tab.genes, tab.compat = None, [], None
+tab.gene_edit.blockSignals(True)
+tab.gene_edit.setText("")
+tab.gene_edit.blockSignals(False)
+tab.coords_edit.setPlainText(f"NC_000021.9:g.{x_nc}{base_nc}>{'A' if base_nc != 'A' else 'C'}")
+tab.generate_button.click()
+wait("the build and gene from the NC_ accession", lambda: tab.compat is not None or "isn't" in tab.coords_status.text(), 120)
+check("an NC_ accession with a position chooses the genome build and the gene", tab.build_combo.currentText() == "hg38"
+      and tab.gene is not None and tab.gene.name == "SAMSN1" and tab.compat is not None, tab.coords_status.text())
 
 # --- the RefSeq tables missing: a clear error, never an empty gene list (spec 14 A3) ---------------
 import spliceai_gui.cdna_tab as cdna_tab_module  # noqa: E402

@@ -28,7 +28,7 @@ viewer's side panel and jumps the stacked view there.
 import bisect
 import re
 
-from PySide6.QtCore import QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor, QImage, QPainter, QPen
 from PySide6.QtWidgets import QToolTip, QWidget
 
@@ -40,10 +40,19 @@ from .stacked_view import FOOTER, event_color, exon_color, view_font
 
 NAME_W = 210
 GAP = 22                # px of a compressed intron
-HEADER, EVENTS, NOTE, LINE, SPACE = 18, 34, 15, 20, 6
+HEADER, EVENTS, NOTE, LINE, SPACE = 18, 34, 15, 28, 16
 CAUTION = t("WT prediction differs from the reference in this region; interpret the sample prediction here with "
            "caution.")
 ABBREVIATION = cdna_analysis.ABBREVIATION
+DELETED, DELETED_LINES = "#E36464", "#6E1010"       # what is gone from the transcript: one red, striped, whatever the exon
+
+
+def paint_deleted(p, rect):
+    """An exon (or part of one) that the transcript no longer has: striped red, full height, the same for all."""
+    p.fillRect(rect, QColor(DELETED))
+    p.fillRect(rect, QBrush(QColor(DELETED_LINES), Qt.BDiagPattern))
+    p.setPen(QPen(QColor(DELETED_LINES), 1))
+    p.drawRect(rect)
 
 
 class Axis:
@@ -148,6 +157,9 @@ class ExonView(QWidget):
         self.show_spliceai_alternatives = False
         self.transcript_orientation = True
         self._hit = []                  # (rect, kind, payload)
+        self.zoom = 1.0                 # 1: the whole schematic fits the window; more: wider, the scroll area pans
+        self._drag = None               # [mouse x, scroll value, moved] while the left button is down
+        self.scroll = None              # the QScrollArea that holds this widget (set by the viewer)
         self.setMouseTracking(True)
         self.setMinimumHeight(200)
 
@@ -240,6 +252,9 @@ class ExonView(QWidget):
         for row in rows:
             if row["compare"]:
                 base = canonical if row["compare"] == "Reference" else (wt1["exons"] if wt1 else canonical)
+                tr_ = row["t"]
+                compared = tr_.vs_ref[1] if row["compare"] == "Reference" else tr_.vs_wt[1]
+                row["missing"] = [base[r["ref"] - 1] for r in compared if r["status"] == "missing"]
                 self._notes(p, axis, row, base, canonical, wt1, y)
                 y += NOTE
             self._row(p, axis, row, y)
@@ -420,12 +435,20 @@ class ExonView(QWidget):
                 p.drawLine(int(x - d), int(cy - 3), int(x), int(cy))
                 p.drawLine(int(x - d), int(cy + 3), int(x), int(cy))
                 x += 40
+        stop = None
+        if tr_ is not None and tr_.kind != "Reference" and tr_.summary.ptc:
+            stop = cdna_analysis.stop_position(self.result, tr_)
+        plus = self.data.strand == "+"
         for number, (e, ident) in enumerate(zip(row["exons"], row["identities"]), 1):
             if e is None:
                 continue
             a, b = sorted((axis.x(e[0]), axis.x(e[1] + 1, near=True)))
             rect = QRectF(a, y + 3, max(b - a, 3), LINE - 6)
             cds = row.get("cds")
+            if stop is not None and (e[0] > stop if plus else e[1] < stop):     # after the new stop: not translated
+                paint_deleted(p, rect)
+                self._hit.append((rect, "exon", (row, number, e, ident)))
+                continue
             part = row["parts"][number - 1] if row.get("parts") else None
             if part is not None:
                 p.fillRect(rect.adjusted(0, 4, 0, -4), exon_color(ident))
@@ -452,6 +475,18 @@ class ExonView(QWidget):
                 p.setPen(QColor(theme.INK) if exon_color(ident).lightness() > 130 else QColor("white"))
                 p.drawText(QRectF(round(rect.center().x()) - 40, y + 3, 80, LINE - 6), Qt.AlignCenter, text)
             self._hit.append((rect, "exon", (row, number, e, ident)))
+        if stop is not None:            # the rest of the exon the stop is in
+            lo, hi = (stop + 1, None) if plus else (None, stop - 1)
+            for e in row["exons"]:
+                if e and e[0] <= stop <= e[1]:
+                    ra, rb = sorted((axis.x(lo if lo else e[0]), axis.x((hi if hi else e[1]) + 1, near=True)))
+                    if rb - ra > 1 and (lo or hi) and (lo or e[0]) <= (hi or e[1]):
+                        paint_deleted(p, QRectF(ra, y + 3, rb - ra, LINE - 6))
+        for a, b in row.get("missing", []):     # exons the transcript lost (skipped), where the reference has them
+            ra, rb = sorted((axis.x(a), axis.x(b + 1, near=True)))
+            ghost = QRectF(ra, y + 3, max(rb - ra, 3), LINE - 6)
+            paint_deleted(p, ghost)
+            self._hit.append((ghost, "note", t("{row}: this exon of the reference is missing here", row=row["name"])))
         self._stop(p, axis, row, y)
         for number, (a, b) in self.inserted_boxes(axis, row).items():
             copy, _at, n = row["copies"][number]
@@ -535,7 +570,26 @@ class ExonView(QWidget):
             return ""
         return next((r["status"] for r in t.vs_ref[1] if r["other"] == number), "")
 
+    def zoom_by(self, factor, x=None):
+        """Zooms the schematic by factor (1 = whole), keeping the point at widget x (the middle if None) in place."""
+        if self.scroll is None:
+            return
+        view, bar = self.scroll.viewport().width(), self.scroll.horizontalScrollBar()
+        old, self.zoom = self.zoom, min(max(self.zoom * factor, 1.0), 40.0)
+        x = bar.value() + view / 2 if x is None else x
+        self.setMinimumWidth(int(view * self.zoom) if self.zoom > 1 else 0)
+        self.resize(max(int(view * self.zoom), 1), self.height())
+        shown = x - bar.value()
+        QTimer.singleShot(0, lambda: bar.setValue(int(x * self.zoom / old - shown)))
+
+    def wheelEvent(self, event):
+        self.zoom_by(1.25 if event.angleDelta().y() > 0 else 0.8, event.position().x())
+        event.accept()
+
     def mouseMoveEvent(self, event):
+        if self._drag is not None and event.buttons() & Qt.LeftButton:
+            self._pan(event)
+            return
         text = self.tooltip_at(event.position())
         if text:
             QToolTip.showText(event.globalPosition().toPoint(), text, self)
@@ -543,7 +597,21 @@ class ExonView(QWidget):
             QToolTip.hideText()
 
     def mousePressEvent(self, event):
-        self.click(event.position())
+        bar = self.scroll.horizontalScrollBar() if self.scroll else None
+        self._drag = [event.globalPosition().x(), bar.value() if bar else 0, False]
+
+    def mouseReleaseEvent(self, event):
+        drag, self._drag = self._drag, None
+        if drag is not None and not drag[2]:        # not a drag: a click
+            self.click(event.position())
+
+    def _pan(self, event):
+        """Drag with the left button: the schematic follows the mouse (when it is zoomed wider than the window)."""
+        dx = event.globalPosition().x() - self._drag[0]
+        if abs(dx) > 3:
+            self._drag[2] = True
+        if self._drag[2] and self.scroll:
+            self.scroll.horizontalScrollBar().setValue(int(self._drag[1] - dx))
 
     def click(self, pos):
         kind, payload = self._at(pos)

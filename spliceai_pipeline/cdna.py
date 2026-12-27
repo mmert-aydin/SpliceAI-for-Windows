@@ -396,6 +396,81 @@ def number_on(reference, other):
     return number
 
 
+def snv_effect(ref, x, alt):
+    """What a single-base substitution at genomic position x (the alternative base `alt` on the chromosome's + strand)
+    does on the reference transcript `ref`, short: "missense p.(Ser85Cys)", "nonsense p.(Gly63Ter)", "synonymous
+    p.(Ser85=)", "start lost", "stop lost", "stop retained", "5'UTR", "3'UTR", "splice donor (intronic)", "splice
+    acceptor (intronic)", "intronic", "outside the transcript"; "" where it can't be said."""
+    alt = alt.upper()
+    if len(alt) != 1 or alt not in "ACGT":
+        return ""
+    i = ref.index(x)
+    if i is None:
+        c = genomic_to_c(ref, x)
+        if c is None:
+            return "outside the transcript"
+        offset = int(c.rsplit("+", 1)[1]) if "+" in c.lstrip("-*") else int(c.lstrip("-*").rsplit("-", 1)[1])
+        if offset <= 2:
+            return "splice donor (intronic)" if "+" in c.lstrip("-*") else "splice acceptor (intronic)"
+        return "intronic"
+    first, end = ref.numbering
+    if first is None:
+        return "non-coding exon"
+    if i < first:
+        return "5'UTR"
+    if end is not None and i >= end:
+        return "3'UTR"
+    k = (i - first) // 3
+    start = first + 3 * k
+    codon = ref.sequence[start:start + 3]
+    base = alt if ref.strand == "+" else reverse_complement(alt)
+    if len(codon) < 3 or ref.sequence[i] == base:
+        return ""
+    new = codon[:i - start] + base + codon[i - start + 1:]
+    old_aa, new_aa = str(Seq(codon).translate()), str(Seq(new).translate())
+    name = lambda aa: "Ter" if aa == "*" else seq3(aa)
+    if k == 0:
+        return "start lost" if new != "ATG" else ""
+    if old_aa == "*":
+        return "stop retained" if new_aa == "*" else "stop lost"
+    if new_aa == "*":
+        return f"nonsense p.({name(old_aa)}{k + 1}Ter)"
+    if new_aa == old_aa:
+        return f"synonymous p.({name(old_aa)}{k + 1}=)"
+    return f"missense p.({name(old_aa)}{k + 1}{name(new_aa)})"
+
+
+def indel_effect(ref, e):
+    """What a small coding insertion, deletion, duplication or delins (an align.Event) does on the reference
+    transcript `ref`, short: "nonsense p.(Lys1083Ter)", "frameshift p.(...fs)", "in-frame deletion p.(...)",
+    "in-frame insertion ..."; "" when it isn't inside the coding part of one exon (or changes nothing)."""
+    if ref.cds_start is None:
+        return ""
+    fwd = ref.strand == "+"
+    if e.end < e.start:                          # insertion: between genomic e.start - 1 and e.start
+        p, q = ref.index(e.start - 1), ref.index(e.start)
+        ok = p is not None and q is not None and abs(p - q) == 1
+        lo = hi = max(p, q) if ok else None
+    else:                                        # the replaced stretch must lie in one exon
+        p, q = ref.index(e.start), ref.index(e.end)
+        ok = p is not None and q is not None and abs(p - q) == e.end - e.start
+        lo, hi = (min(p, q), max(p, q) + 1) if ok else (None, None)
+    if not ok:
+        return ""
+    new = e.inserted if fwd else reverse_complement(e.inserted)
+    seq = ref.sequence[:lo] + new + ref.sequence[hi:]
+    changed = translate(CDNA(ref.exons, ref.strand, seq, ref.exon_starts, c1=ref.c1, c_end=ref.c_end), ref.cds_start)
+    p = hgvs_p(ref, changed)
+    if p == "p.(=)":
+        return ""
+    if "fs" in p:
+        return f"frameshift {p}"
+    if "Ter" in p and "ext" not in p:
+        return f"nonsense {p}"
+    kind = "deletion" if "del" in p and "ins" not in p else "duplication" if "dup" in p else "insertion" if "ins" in p and "del" not in p else "change"
+    return f"in-frame {kind} {p}"
+
+
 def hgvs_p(ref, cdna):
     """p. description of the protein change (three-letter codes): p.(=),
     substitutions, deletions, insertions, frameshifts with the new stop,
@@ -430,6 +505,18 @@ def hgvs_p(ref, cdna):
     if len(gone) == len(new) == 1:
         return f"p.({aa(r, i)}{i + 1}{aa(p, i)})"
     return f"p.({span()}delins{three(new)})"
+
+
+def shorten_residues(text, keep=3, over=8):
+    """text with every run of more than `over` three-letter residues (a p. description's inserted or extended
+    stretch: delinsCysIlePhe...) cut to its first `keep`, "...[n aa]": the short form of a result for a side panel."""
+    import re
+
+    def cut(m):
+        residues = re.findall(r"[A-Z][a-z]{2}", m.group(0))
+        return m.group(0) if len(residues) <= over else "".join(residues[:keep]) + f"\u2026[{len(residues)} aa]"
+
+    return re.sub(r"(?:[A-Z][a-z]{2}){%d,}" % (over + 1), cut, text)
 
 
 # --- pairwise alignment for display -------------------------------------------------------------

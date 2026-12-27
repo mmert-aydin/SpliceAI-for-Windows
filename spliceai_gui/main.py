@@ -1,4 +1,5 @@
 import sys
+import threading
 
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication, QDialog
@@ -17,7 +18,7 @@ def configure_app_icon(app):
         app.setWindowIcon(QIcon(str(LOGO_PNG)))
 
 
-def show_first_launch_notice(app):
+def show_first_launch_notice(app, load=None):
     """Shows the mandatory startup notice and waits for it to be dismissed.
 
     Runs before the main window exists, so this is the one point where the
@@ -35,6 +36,7 @@ def show_first_launch_notice(app):
     app.setQuitOnLastWindowClosed(False)
     try:
         dialog = FirstLaunchDialog()
+        dialog.load = load          # given: "accept" shows a loading bar and runs it, then the dialog closes
         result = dialog.exec()
     finally:
         app.setQuitOnLastWindowClosed(previous)
@@ -76,6 +78,46 @@ def build_and_show_main_window():
     return window
 
 
+def load_with_bar(app, holder):
+    """The loader for the first notice's bar: the main window's module (the long part, several seconds on an old
+    PC) imports in a thread while the bar creeps on and the window stays alive; then the window is built (the bar
+    waits at 80) and shown, and the notice closes."""
+    import importlib
+    import time
+
+    def load(progress):
+        def work():
+            try:
+                importlib.import_module("spliceai_gui.main_window")
+            except Exception:
+                pass                # the real import below reports it
+        thread = threading.Thread(target=work, daemon=True)
+        thread.start()
+        started = time.monotonic()
+        while thread.is_alive():
+            progress(int(75 * (1 - 0.5 ** ((time.monotonic() - started) / 3))))     # towards 75, half-way every 3 s
+            app.processEvents()
+            thread.join(0.03)
+        progress(80)
+        app.processEvents()
+        holder["window"] = build_and_show_main_window()
+        progress(100)
+        app.processEvents()
+    return load
+
+
+def _preload():
+    """Background thread: loads the slow libraries (several seconds on an old PC) and warms the Java check
+    while the person is still reading the first notice, so the main window doesn't wait for them after
+    "accept". No text of the app is built here, so the language chosen in the notice isn't affected."""
+    try:
+        import numpy, pandas, pyfaidx, truststore    # noqa: F401
+        from spliceai_pipeline import haplotype, mane, net, snpeff    # noqa: F401
+        snpeff.find_java()
+    except Exception:
+        pass    # only a head start: the real code path reports any problem itself
+
+
 def main():
     # SpliceAI installed by this app lives in a per-user folder outside the
     # app (see spliceai_setup.PACKAGES_DIR); make it importable before anything
@@ -85,11 +127,14 @@ def main():
     theme.apply_theme(app)
     i18n.install_qt_translation(app)
     configure_app_icon(app)
-    accepted = show_first_launch_notice(app)
+    threading.Thread(target=_preload, daemon=True).start()
+    holder = {}
+    # The bar only when no setup dialog has to come between the notice and the window.
+    accepted = show_first_launch_notice(app, load_with_bar(app, holder) if is_spliceai_installed() else None)
     if not accepted:
         return 0
     show_spliceai_setup_notice_if_needed(app)
-    window = build_and_show_main_window()
+    window = holder.get("window") or build_and_show_main_window()
     # Non-blocking: points a fresh install at the reference data it still
     # needs. Skipped when the window found the files by itself.
     from .reference_note import show_reference_note_if_needed
