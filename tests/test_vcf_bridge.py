@@ -186,7 +186,7 @@ check("the confirmation: build, variant (and the event it is entered as), gene, 
 check("on Compute: the Sequence to cDNA tab, build and gene filled in, the variant entered in 'From coordinates', "
       "the sequence generated, checked and run", ran and w.tabs.currentWidget() is tab
       and tab.build_combo.currentText() == "hg38" and tab.gene is not None and tab.gene.name == first.gene
-      and tab.input_tabs.currentIndex() == 1 and tab.coords_edit.toPlainText() == line
+      and tab.input_tabs.currentIndex() == 0 and tab.coords_edit.toPlainText() == line
       and getattr(tab.result, "from_vcf", None) is not None, f"{ran} {tab.coords_edit.toPlainText()!r} {shown[-2:]}")
 req, comparison = tab.result.from_vcf
 _, live = delta_scores(annotator, first.chrom, first.pos, first.ref, first.alt, masked=True)

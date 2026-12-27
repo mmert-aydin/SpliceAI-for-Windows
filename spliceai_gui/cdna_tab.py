@@ -250,8 +250,8 @@ class CdnaTab(QWidget):
         note.setWordWrap(True)
         note.setStyleSheet(theme.STATUS_MUTED)
         p.addWidget(note)
-        self.input_tabs.addTab(paste, t("Paste sequence"))
         self.input_tabs.addTab(self._build_from_coordinates(), t("From coordinates"))
+        self.input_tabs.addTab(paste, t("Paste sequence"))
         g.addWidget(self.input_tabs)
         # The next step once a sequence is in: right under it, in the input steps' colour (theme.STEP).
         row = QHBoxLayout()
@@ -1253,7 +1253,7 @@ class CdnaTab(QWidget):
             widget.blockSignals(False)
         self._table(req.build)                  # loaded already by the dialog
         self._genes_found(req.build, req.gene.name, [req.gene])
-        self.input_tabs.setCurrentIndex(1)
+        self.input_tabs.setCurrentIndex(0)
         self.coords_edit.setPlainText("\n".join(req.lines))
         self._pending_vcf, self._auto_run = req, True
         self.progress_label.setText(t("From the VCF tab: {variant} in {gene}", variant=req.name, gene=req.gene.name)

@@ -96,6 +96,14 @@ check("HGVS c.: substitution, deletion (with its bases), insertion, dup, inv, in
 
 gene, record, fetch, ref = setup_gene("SAMSN1")
 parse = lambda text: ce.parse(text, "hg38", gene.transcripts, fetch)
+base_acc = gene.canonical.accession.split(".")[0]
+b0 = ref.sequence[ref.c1 + 186]
+same = [parse(f"{w} c.187{b0}>A" if b0 != "A" else f"{w} c.187{b0}>C")[0].start for w in (
+    base_acc, gene.canonical.accession, f"{gene.canonical.accession}({gene.name})")]
+same.append(parse(f"{gene.canonical.accession}:c.187{b0}>A" if b0 != "A" else f"{gene.canonical.accession}:c.187{b0}>C")[0].start)
+check("HGVS c. written as people write it: the colon, the version and a (GENE) are optional (NM_199189 c.254C>G)",
+      len(set(same)) == 1 and parse(f"nm_022136 c.187{b0.lower()}>{'a' if b0 != 'A' else 'c'}")[0].start == same[0],
+      str(same))
 acc = gene.canonical.accession
 wrong = "A" if ref.sequence[ref.c1 + 186] != "A" else "C"
 check("HGVS c. refusals: a wrong reference base (checked against the chromosome), another version, an unknown "

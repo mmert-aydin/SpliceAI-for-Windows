@@ -106,9 +106,9 @@ check("...three labelled helps next to WT alternatives; the tab's own '?' at the
       and tab.tab_help_button.x() < 40, f"{labels} x={tab.tab_help_button.x()}")
 # items 4 and 7
 check("input area (item 4): a short Gene placeholder, the long explanation in its tooltip; the input tabs are "
-      "'Paste sequence' and 'From coordinates'", tab.gene_edit.placeholderText() == "Gene symbol, e.g. BRCA2"
+      "'From coordinates' and 'Paste sequence'", tab.gene_edit.placeholderText() == "Gene symbol, e.g. BRCA2"
       and "RefSeq" in tab.gene_edit.toolTip() and "SpliceAI" in tab.gene_edit.toolTip()
-      and [tab.input_tabs.tabText(i) for i in range(2)] == ["Paste sequence", "From coordinates"])
+      and [tab.input_tabs.tabText(i) for i in range(2)] == ["From coordinates", "Paste sequence"])
 
 
 def contrast(a, b):
@@ -364,7 +364,7 @@ check("a single position: the check searched around it and filled in the range i
 # --- From coordinates (spec 14 C6) -------------------------------------------------------------------
 tab.window_edit.setText("")
 e5 = list(reversed(s_gene.canonical.exons))[4]
-tab.input_tabs.setCurrentIndex(1)
+tab.input_tabs.setCurrentIndex(0)
 tab.coords_edit.setPlainText(f"# exon 5's acceptor\ndeletion chr21:{e5[1] - 19:,}-{e5[1] + 60:,}")
 tab.generate_button.click()
 wait("the generated sequence", lambda: tab.compat is not None or "✗" in tab.coords_status.text()
@@ -373,7 +373,7 @@ check("From coordinates: 'Generate sequence' puts the sample sequence (FASTA) in
       "the differences table directly, applied and noted as given as coordinates",
       tab.compat is not None and tab.sequence_edit.toPlainText().startswith(f">SAMSN1_hg38_sample chr21:")
       and tab.events_table.rowCount() == 1 and "given as coordinates" in tab.events_table.item(0, 7).text()
-      and tab.input_tabs.currentIndex() == 1 and "1-based and inclusive" in tab.input_tabs.widget(1).findChild(
+      and tab.input_tabs.currentIndex() == 0 and "1-based and inclusive" in tab.input_tabs.widget(0).findChild(
           type(tab.coords_status)).text(), f"{tab.coords_status.text()} | {tab.sequence_edit.toPlainText()[:60]}")
 fasta_path = os.path.join(str(home), "sample.fa")
 QFileDialog.getSaveFileName = staticmethod(lambda *a, **k: (fasta_path, ""))
@@ -408,7 +408,7 @@ wait("the breakpoint sensitivity", lambda: tab._run_worker is None and tab.break
 check("after Run, 'Breakpoint sensitivity' moves both breakpoints by 10 and 50 bases either way and says whether the "
       "top transcript changes", "of 8 shifted breakpoints" in tab.breakpoints_label.text()
       and len(tab.result.breakpoints) == 1, tab.breakpoints_label.text())
-tab.input_tabs.setCurrentIndex(0)
+tab.input_tabs.setCurrentIndex(1)
 tab.window_edit.setText("")
 tab.gene_edit.setText("USP25")                  # not computed yet in this test: its live computation can be cancelled
 tab.gene_edit.editingFinished.emit()

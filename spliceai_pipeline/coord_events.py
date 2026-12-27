@@ -19,7 +19,8 @@ or HGVS c. on a transcript of the gene (the accession is optional: without it
 the gene's reference transcript is meant), in the transcript's own orientation
 and numbering, intronic offsets and UTR positions included:
 
-    NM_000425.3:c.625C>A                        (also c.625_627del, dup, inv, delins, c.624_625insACG)
+    NM_000425.3:c.625C>A                        (the colon, the version and a (GENE) after the accession are optional;
+                                                 also c.625_627del, dup, inv, delins, c.624_625insACG)
     c.1234+5G>A    c.-12C>T    c.*20del
 
 Lines starting with # and empty lines are skipped. The events are known
@@ -66,7 +67,7 @@ _HGVS = re.compile(r"(?P<acc>NC_\d+\.\d+)\s*:\s*g\.(?P<a>\d+)(?:_(?P<b>\d+))?"
                    re.IGNORECASE)
 
 
-_HGVS_C = re.compile(r"(?:(?P<acc>N[MR]_\d+(?:\.\d+)?)\s*:\s*)?c\.(?P<a>[-*]?\d+(?:[+-]\d+)?)"
+_HGVS_C = re.compile(r"(?:(?P<acc>N[MR]_\d+(?:\.\d+)?)(?:\([^)]*\))?\s*:?\s*)?c\.(?P<a>[-*]?\d+(?:[+-]\d+)?)"
                      r"(?:_(?P<b>[-*]?\d+(?:[+-]\d+)?))?"
                      r"(?:(?P<op>delins|del|dup|inv|ins)(?P<seq>[ACGTN]*)|(?P<sub_ref>[ACGT])>(?P<sub_alt>[ACGT]))",
                      re.IGNORECASE)
