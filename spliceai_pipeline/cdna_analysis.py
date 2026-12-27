@@ -182,7 +182,7 @@ def from_coordinates(text, gene, build, fetch, chrom_length):
     match the reference."""
     from . import coord_events
 
-    parsed = coord_events.parse(text, build)
+    parsed = coord_events.parse(text, build, gene.transcripts, lambda a, b: fetch(a, b).upper())
     if not parsed:
         raise ValueError(tx("No event given: one per line, e.g. \"deletion chr17:17228330-17228462\"."))
     region = align.analysed_region(gene.mask[0], gene.mask[1], chrom_length)
@@ -553,6 +553,77 @@ def in_insertion(result, t):
             copy = next((k for k, (a, b) in enumerate(canonical, 1) if source <= b and a <= source + hi - lo), 0)
         out[number] = (copy, at, hi - lo + 1)
     return out
+
+
+def _placer(result, t, hap):
+    """position(i): where cDNA index i of transcript t lies, on the reference (the sample's haplotype positions
+    go through the coordinate map; None inside inserted bases) or, with hap, on the haplotype."""
+    c, cmap = t.cdna, result.cmap
+    if t.kind != "Patient" or hap:
+        return lambda i: cdna.genomic_of_index(c, i)
+    return lambda i: cmap.to_ref(cdna.genomic_of_index(c, i))[0]
+
+
+def _span(position, i0, i1):
+    """(lowest, highest) position of cDNA indexes i0..i1-1 that has one, else None."""
+    ps = [p for p in (next((position(i) for i in range(i0, i1) if position(i) is not None), None),
+                      next((position(i) for i in range(i1 - 1, i0 - 1, -1) if position(i) is not None), None))
+          if p is not None]
+    return (min(ps), max(ps)) if ps else None
+
+
+def coding_parts(result, t, hap=False):
+    """What of each exon of transcript t is translated (spec 17: the sample's protein ends where its stop is, so
+    its exons are drawn that way, not whole): one dict per exon of t, in transcript order --
+    "coding": (lowest, highest) position translated, or None (UTR, past the new stop, ATG lost);
+    "frame": the part of it read out of the reference's frame (a frameshift, from the codon of the first changed
+    base on), or None. Positions on the reference (an exon in inserted bases: None), or with hap on the
+    sample's haplotype."""
+    c = t.cdna
+    ref = result.transcripts[0].cdna
+    position = _placer(result, t, hap)
+    first = None
+    if c.cds_start is not None and t.kind != "Reference" and t.summary.frame == "frameshift":
+        i = c.cds_start + cdna._common_prefix(ref.sequence[ref.cds_start:], c.sequence[c.cds_start:])
+        first = i - (i - c.cds_start) % 3
+    end = (c.cds_end if c.cds_end is not None else len(c.sequence)) if c.cds_start is not None else 0
+    out = []
+    for (a, b), s in zip(c.exons, c.exon_starts):
+        e = s + b - a + 1
+        lo, hi = max(s, c.cds_start or 0), min(e, end)
+        part = {"coding": _span(position, lo, hi) if c.cds_start is not None and lo < hi else None, "frame": None}
+        if first is not None and part["coding"]:
+            f = max(lo, first)
+            part["frame"] = _span(position, f, hi) if f < hi else None
+        out.append(part)
+    return out
+
+
+def stop_position(result, t, hap=False):
+    """Position of the new stop codon's last base of transcript t (reference, or haplotype with hap), or None."""
+    c = t.cdna
+    if c.cds_end is None:
+        return None
+    return _placer(result, t, hap)(c.cds_end - 1)
+
+
+def protein_effect(t):
+    """The sample candidate's (or the WT prediction's) effect on the protein, short, for the schematic:
+    "p.(Gly63Ter); NMD expected"; "" when the protein is the reference's."""
+    if t.kind == "Reference":
+        return ""
+    p, s = t.vs_ref[3], t.summary
+    if p in ("p.(=)", "") and s.frame in ("no change", "non-coding"):
+        return ""
+    text = p
+    if s.frame == "frameshift" and "fs" not in p:
+        text += "; frameshift"
+    if s.ptc and "Ter" not in p:
+        text += f"; PTC codon {s.ptc_codon}"
+    if s.nmd:
+        text += f"; NMD {s.nmd.split(':')[0].split(' by ')[0]}" + (" (start-proximal: may escape)"
+                                                                    if "start-proximal" in s.nmd else "")
+    return text
 
 
 def intron_of(ref, lo, hi):

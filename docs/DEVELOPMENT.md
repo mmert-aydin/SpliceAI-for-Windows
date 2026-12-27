@@ -450,6 +450,17 @@ wraps them to its own width; the Turkish texts are formal, including Inno's own
 (`[Messages]` in `messages-tr.isl`, which also fixes its Ready page naming
 "Sonraki" for the "Kur" button).
 
+**Unreleased (2026-12).**
+- **HGVS c. in "From coordinates"** (`coord_events.py`): `NM_000425.3:c.625C>A`, `c.625_627del`, `c.624_625insACG`, dup,
+  inv, delins, intronic offsets and UTR positions, with or without the accession (without: the reference
+  transcript). The transcript's own numbering and orientation are converted to the chromosome (bases complemented
+  on a minus-strand gene); the accession and version must be the gene's in the RefSeq table.
+- **Transcripts drawn as translated** (`cdna_analysis.coding_parts`, `stop_position`, `protein_effect`): in the exon
+  schematic, the stacked view and the sequence comparison, the WT and sample rows show the coding part full height
+  and the UTRs and what follows a new stop thin; a frameshifted stretch is hatched; the new stop is a black bar;
+  the protein effect (`p.(Gly63Ter); NMD expected`) is written over the row even where the exons equal the WT's.
+  Check: `tests/test_translation_view.py`.
+
 ## Still open
 
 **First-run check of the PC's prerequisites.** The reference genome, SnpEff

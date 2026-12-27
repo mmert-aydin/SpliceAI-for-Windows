@@ -118,8 +118,10 @@ class SequenceView(QWidget):
         names = ["Reference", "WT predicted 1", f"Sample {pat.rank}"]
         parts = [f"<p><b>cDNA</b> -- {html.escape(self.result.gene.name)}; "
                  + t("colours: the reference exon each base's exon matches (grey: novel), underlined: the first base "
-                     "of an exon, red: a gap.") + "</p><pre>"]
+                     "of an exon, red: a gap.") + " " + t("Grey letters: not translated (the UTRs, and what follows "
+                                                         "the stop).") + "</p><pre>"]
         counters = [0, 0, 0]
+        coding = [(x.cdna.cds_start, x.cdna.cds_end) for x in (ref, wt, pat)]
         for start in range(0, len(rows[0]), LINE):
             for k in range(3):
                 segment = rows[k][start:start + LINE]
@@ -131,6 +133,9 @@ class SequenceView(QWidget):
                         ident, first = styles[k][counters[k]] if counters[k] < len(styles[k]) else (0, False)
                         color = EXON_COLORS[(ident - 1) % (len(EXON_COLORS) - 1)] if ident else NOVEL
                         style = f"background:{color}33" + (";text-decoration:underline;font-weight:bold" if first else "")
+                        a, b = coding[k]
+                        if a is None or counters[k] < a or (b is not None and counters[k] >= b):
+                            style += ";color:#8a8a8a"           # spec 17: not translated (UTR, or past the stop)
                         counters[k] += 1
                     if style != current and buf:
                         spans.append(f'<span style="{current}">{html.escape(buf)}</span>')

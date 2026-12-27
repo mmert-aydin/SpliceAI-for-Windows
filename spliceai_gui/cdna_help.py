@@ -238,7 +238,14 @@ COORDS_HELP_TEXT = (
       "box (\"Save as FASTA...\" saves it). As the events are known exactly, they go directly into the differences "
       "table; the reference is still checked: every event must lie within the gene region, and any reference bases "
       "given must match the reference genome.\n"
-      "\n") + GENERAL_NOTES[2]
+      "\n") + t("HGVS c. notation on a transcript of the gene is also accepted, in the transcript's own orientation "
+                 "and numbering, with or without its accession: NM_000425.3:c.625C>A, c.625C>A, c.625_627del, "
+                 "c.624_625insACG, c.100dup, c.123+5G>A (intronic), c.-12C>T (5'UTR) or c.*20del (3'UTR). The "
+                 "accession must be one of the gene's transcripts in the table, with the version it has there; "
+                 "without an accession, the reference transcript is meant. For a minus-strand gene the bases are "
+                 "converted to the chromosome's strand, and the reference bases given (c.625C>A) are checked as for "
+                 "g. notation.\n"
+                 "\n") + GENERAL_NOTES[2]
 )
 COORDINATES_HELP_TEXT = (
     t("Optional. A range, such as chr7:117,480,025-117,668,665, restricts the alignment to that part of the "

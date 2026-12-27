@@ -355,8 +355,8 @@ TR = {
         'Koordinatlardan',
     'One event per line. Coordinates are 1-based and inclusive, as in VCF files and genome browsers.':
         "Her satıra bir olay. Koordinatlar VCF dosyalarında ve genom tarayıcılarında olduğu gibi 1'den başlar ve uçları dahildir.",
-    'deletion chr17:17228330-17228462\ntandem duplication chr17:17228330-17228462 (add "inverted" for an inverted one)\ninversion chr17:17228330-17228462\ninsertion chr17:17228330 ACGTACGT (inserted after that position)\nNC_000017.11:g.17228330_17228462del':
-        'deletion chr17:17228330-17228462\ntandem duplication chr17:17228330-17228462 (inverte için "inverted" ekleyin)\ninversion chr17:17228330-17228462\ninsertion chr17:17228330 ACGTACGT (o konumdan sonra eklenir)\nNC_000017.11:g.17228330_17228462del',
+    'deletion chr17:17228330-17228462\ntandem duplication chr17:17228330-17228462 (add "inverted" for an inverted one)\ninversion chr17:17228330-17228462\ninsertion chr17:17228330 ACGTACGT (inserted after that position)\nNC_000017.11:g.17228330_17228462del\nNM_000425.3:c.625C>A (HGVS c., on the gene\'s transcript)':
+        'deletion chr17:17228330-17228462\ntandem duplication chr17:17228330-17228462 (inverte için "inverted" ekleyin)\ninversion chr17:17228330-17228462\ninsertion chr17:17228330 ACGTACGT (o konumdan sonra eklenir)\nNC_000017.11:g.17228330_17228462del\nNM_000425.3:c.625C>A (HGVS c., genin transkriptine göre)',
     "The variant sent from the VCF tab, its genotype, and the VCF tab's scores next to this tab's.":
         'VCF sekmesinden gönderilen varyant, genotipi ve VCF sekmesinin skorlarının bu sekmedekilerle karşılaştırması.',
     'Generate sequence':
@@ -629,6 +629,22 @@ TR = {
         'Satır {n}: tek baz değişikliği tek bir konumdadır.',
     'Line {n}: an HGVS insertion names the two bases it lies between (g.100_101insACGT) and the inserted bases.':
         'Satır {n}: bir HGVS insersiyonu arasında yer aldığı iki bazı (g.100_101insACGT) ve eklenen bazları belirtir.',
+    'Line {n}: an HGVS c. position needs the gene to be chosen first.':
+        'Satır {n}: bir HGVS c. konumu için önce genin seçilmesi gerekir.',
+    "Line {n}: {acc} isn't a transcript of this gene in the table ({known}).":
+        'Satır {n}: {acc}, tablodaki bu genin bir transkripti değil ({known}).',
+    'Line {n}: the table has {have}, not {acc}; the version matters for c. numbering.':
+        'Satır {n}: tabloda {acc} değil {have} var; c. numaralandırması için sürüm önemlidir.',
+    'Line {n}: {acc} is non-coding, so it has no c. numbering.':
+        'Satır {n}: {acc} kodlamayan bir transkripttir, bu nedenle c. numaralandırması yoktur.',
+    'Line {n}: {why}':
+        'Satır {n}: {why}',
+    'Line {n}: a c. insertion names the two bases it lies between (c.100_101insACGT; in an intron, both positions next to each other) and the inserted bases.':
+        'Satır {n}: bir c. insersiyonu arasında yer aldığı iki bazı (c.100_101insACGT; intronda yan yana iki konum) ve eklenen bazları belirtir.',
+    'Grey letters: not translated (the UTRs, and what follows the stop).':
+        'Gri harfler: çevrilmeyen kısım (UTR bölgeleri ve stop kodonundan sonrası).',
+    'HGVS c. notation on a transcript of the gene is also accepted, in the transcript\'s own orientation and numbering, with or without its accession: NM_000425.3:c.625C>A, c.625C>A, c.625_627del, c.624_625insACG, c.100dup, c.123+5G>A (intronic), c.-12C>T (5\'UTR) or c.*20del (3\'UTR). The accession must be one of the gene\'s transcripts in the table, with the version it has there; without an accession, the reference transcript is meant. For a minus-strand gene the bases are converted to the chromosome\'s strand, and the reference bases given (c.625C>A) are checked as for g. notation.\n\n':
+        'Genin bir transkriptine göre HGVS c. gösterimi de kabul edilir; transkriptin kendi yönü ve numaralandırması kullanılır, erişim numarası yazılabilir ya da yazılmayabilir: NM_000425.3:c.625C>A, c.625C>A, c.625_627del, c.624_625insACG, c.100dup, c.123+5G>A (intronik), c.-12C>T (5\'UTR) ya da c.*20del (3\'UTR). Erişim numarası, genin tablodaki transkriptlerinden biri olmalı ve tablodaki sürümüyle yazılmalıdır; yazılmazsa referans transkript kastedilir. Eksi iplikteki genlerde bazlar kromozomun ipliğine çevrilir; verilen referans bazları (c.625C>A) g. gösteriminde olduğu gibi kontrol edilir.\n\n',
     'Line {n}: delins needs the inserted bases.':
         'Satır {n}: delins için eklenen bazlar gerekir.',
     'Line {n}: {bases} bases given for {positions:,} positions.':

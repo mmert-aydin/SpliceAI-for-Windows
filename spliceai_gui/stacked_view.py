@@ -366,6 +366,13 @@ class TrackPainter:
             p.fillRect(QRectF(x0, body.y(), max(x1 - x0, 1), body.height()), color)
             if not blk.identity:
                 p.fillRect(QRectF(x0, body.y(), max(x1 - x0, 1), body.height()), QBrush(QColor("white"), Qt.FDiagPattern))
+        frame = getattr(row, "frame", None)
+        if frame is not None:           # spec 17: the stretch read out of the reference's frame, from the first changed codon
+            for blk in row.blocks:
+                a, b = max(blk.first, frame[0], c0), min(blk.last, frame[1], c1)
+                if a <= b:
+                    p.fillRect(QRectF(self.x_of(a), body.y(), max(self.x_of(b + 1) - self.x_of(a), 1), body.height()),
+                               QBrush(QColor(theme.WARN), Qt.BDiagPattern))
         # Beneath: this transcript's scores at its exonic positions.
         strip = QRectF(rect.x(), rect.y() + 27, rect.width(), 6)
         if 1 / self.cols_per_px < 2:

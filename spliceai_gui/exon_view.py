@@ -18,6 +18,10 @@ reference exon each one matches (novel exons grey and hatched).
 - Every exon and intron where the WT prediction differs from the reference
   is shaded (cdna_analysis.wt_regions).
 
+- Spec 17: the WT and sample rows are drawn as translated: the coding part full height, the UTRs and everything
+  after a new stop thin, a frameshifted stretch hatched, the new stop a black bar; what the change does to the
+  protein ("protein p.(Gly63Ter); NMD expected") is said over the row, even where the exons are the WT's.
+
 Hovering shows a short tooltip; a click sends the full details to the
 viewer's side panel and jumps the stacked view there.
 """
@@ -178,6 +182,9 @@ class ExonView(QWidget):
                 out.append({"name": f"Sample {t.rank}", "group": "patient", "t": t, "exons": t.ref_exons,
                             "compare": "WT"})
         for e in out:
+            # Spec 17: a WT or sample transcript is drawn as translated -- coding part full height, the rest (UTRs,
+            # what follows a new stop) thin, the frameshifted stretch hatched -- not as its whole exons.
+            e["parts"] = cdna_analysis.coding_parts(r, e["t"]) if e["group"] in ("wt", "patient") else None
             e["identities"] = [_identity(x, canonical) for x in e["exons"]]
             e["copies"] = cdna_analysis.in_insertion(r, e["t"]) if e["group"] == "patient" else {}
         return out, canonical
@@ -324,6 +331,9 @@ class ExonView(QWidget):
     def _notes(self, p, axis, row, base, canonical, wt1, y):
         """Small arrows over the row: what differs from the row it is compared with."""
         marks = self.differences(axis, row, base, canonical, wt1)
+        effect = self.effect_mark(axis, row)
+        if effect:
+            marks.append(effect)
         self.notes[row["name"]] = [text for _, text in marks] or ["no change"]
         if not marks:
             p.setPen(QColor(theme.INK_3))
@@ -416,7 +426,17 @@ class ExonView(QWidget):
             a, b = sorted((axis.x(e[0]), axis.x(e[1] + 1, near=True)))
             rect = QRectF(a, y + 3, max(b - a, 3), LINE - 6)
             cds = row.get("cds")
-            if cds:         # an annotated transcript: UTR thin, coding part full height
+            part = row["parts"][number - 1] if row.get("parts") else None
+            if part is not None:
+                p.fillRect(rect.adjusted(0, 4, 0, -4), exon_color(ident))
+                if part["coding"]:
+                    ca, cb = sorted((axis.x(part["coding"][0]), axis.x(part["coding"][1] + 1, near=True)))
+                    p.fillRect(QRectF(ca, y + 3, max(cb - ca, 2), LINE - 6), exon_color(ident))
+                if part["frame"]:
+                    fa, fb = sorted((axis.x(part["frame"][0]), axis.x(part["frame"][1] + 1, near=True)))
+                    shade = QColor(theme.WARN)
+                    p.fillRect(QRectF(fa, y + 3, max(fb - fa, 2), LINE - 6), QBrush(shade, Qt.BDiagPattern))
+            elif cds:       # an annotated transcript: UTR thin, coding part full height
                 p.fillRect(rect.adjusted(0, 4, 0, -4), exon_color(ident))
                 lo, hi = max(e[0], cds[0]), min(e[1], cds[1])
                 if lo <= hi:
@@ -432,6 +452,7 @@ class ExonView(QWidget):
                 p.setPen(QColor(theme.INK) if exon_color(ident).lightness() > 130 else QColor("white"))
                 p.drawText(QRectF(round(rect.center().x()) - 40, y + 3, 80, LINE - 6), Qt.AlignCenter, text)
             self._hit.append((rect, "exon", (row, number, e, ident)))
+        self._stop(p, axis, row, y)
         for number, (a, b) in self.inserted_boxes(axis, row).items():
             copy, _at, n = row["copies"][number]
             rect = QRectF(a, y + 3, max(b - a, 3), LINE - 6)
@@ -446,6 +467,29 @@ class ExonView(QWidget):
                     t("an exon in inserted sequence"))
             self._hit.append((rect, "note", t("{row}: {what}, {n:,} nt, in the inserted bases", row=row["name"],
                                               what=what, n=n)))
+
+    def _stop(self, p, axis, row, y):
+        """The new stop codon of a sample (or WT) transcript that ends its protein before the reference's: a black bar
+        at the end of the coding part, with what it does to the protein in its tooltip."""
+        t_ = row["t"]
+        if t_ is None or t_.kind == "Reference" or not t_.summary.ptc:
+            return
+        at = cdna_analysis.stop_position(self.result, t_)
+        if at is None:
+            return
+        x = axis.x(at + 0.5)
+        rect = QRectF(round(x) - 2, y + 1, 4, LINE - 2)
+        p.fillRect(rect, QColor("black"))
+        self._hit.append((rect.adjusted(-3, 0, 3, 0), "note", f"{row['name']}: {cdna_analysis.protein_effect(t_)}"))
+
+    def effect_mark(self, axis, row):
+        """(x, text) for the notes over a row: the protein effect, at the new stop (else at the row's start)."""
+        t_ = row["t"]
+        text = cdna_analysis.protein_effect(t_) if t_ is not None else ""
+        if not text:
+            return None
+        at = cdna_analysis.stop_position(self.result, t_) if t_.summary.ptc else None
+        return (axis.x(at + 0.5) if at is not None else None), "protein " + text
 
     def render_png(self, path, width=None, pixel_ratio=2):
         """The schematic as a PNG, `width` logical pixels wide, at pixel_ratio image pixels per logical pixel, with

@@ -15,6 +15,13 @@ or HGVS g. on the chromosome's RefSeq accession, which fixes the build:
     NC_000017.11:g.17228330_17228335delinsACG
     NC_000017.11:g.17228330A>G
 
+or HGVS c. on a transcript of the gene (the accession is optional: without it
+the gene's reference transcript is meant), in the transcript's own orientation
+and numbering, intronic offsets and UTR positions included:
+
+    NM_000425.3:c.625C>A                        (also c.625_627del, dup, inv, delins, c.624_625insACG)
+    c.1234+5G>A    c.-12C>T    c.*20del
+
 Lines starting with # and empty lines are skipped. The events are known
 exactly, so they become the differences table directly, with no alignment;
 the reference is still checked: every position on the chromosome and in the
@@ -59,6 +66,12 @@ _HGVS = re.compile(r"(?P<acc>NC_\d+\.\d+)\s*:\s*g\.(?P<a>\d+)(?:_(?P<b>\d+))?"
                    re.IGNORECASE)
 
 
+_HGVS_C = re.compile(r"(?:(?P<acc>N[MR]_\d+(?:\.\d+)?)\s*:\s*)?c\.(?P<a>[-*]?\d+(?:[+-]\d+)?)"
+                     r"(?:_(?P<b>[-*]?\d+(?:[+-]\d+)?))?"
+                     r"(?:(?P<op>delins|del|dup|inv|ins)(?P<seq>[ACGTN]*)|(?P<sub_ref>[ACGT])>(?P<sub_alt>[ACGT]))",
+                     re.IGNORECASE)
+
+
 @dataclass
 class CoordEvent:
     line: int
@@ -71,9 +84,11 @@ class CoordEvent:
     ref: str = ""       # reference bases given, to check
 
 
-def parse(text, build):
+def parse(text, build, transcript=None, fetch=None):
     """[CoordEvent] of the "From coordinates" box. Raises ValueError naming the
-    line for anything it can't read, or an HGVS accession of the other build."""
+    line for anything it can't read, or an HGVS accession of the other build.
+    HGVS c. lines need the gene's transcripts (a list of transcripts.Transcript,
+    the reference transcript first) and fetch(a, b) for the chromosome."""
     out = []
     for n, raw in enumerate(text.splitlines(), 1):
         line = raw.strip()
@@ -82,6 +97,10 @@ def parse(text, build):
         m = _HGVS.fullmatch(line)
         if m:
             out.append(_hgvs(n, line, m, build))
+            continue
+        m = _HGVS_C.fullmatch(line)
+        if m:
+            out.append(_hgvs_c(n, line, m, transcript, fetch))
             continue
         m = _PLAIN.fullmatch(line)
         if not m or m.group("kind").strip().lower() not in KINDS:
@@ -142,6 +161,59 @@ def _hgvs(n, line, m, build):
         raise ValueError(tx("Line {n}: {bases} bases given for {positions:,} positions.", n=n, bases=len(seq),
                             positions=b - a + 1))
     return CoordEvent(n, line, kind, chrom, a, b, ref=seq)
+
+
+def _hgvs_c(n, line, m, transcripts, fetch):
+    """An HGVS c. line as a CoordEvent on the chromosome: positions through the transcript's own numbering,
+    bases complemented (and an insertion's anchor moved) for a minus-strand gene."""
+    from . import cdna
+
+    if not transcripts:
+        raise ValueError(tx("Line {n}: an HGVS c. position needs the gene to be chosen first.", n=n))
+    acc = (m.group("acc") or "").upper()
+    if acc:
+        base = acc.split(".")[0]
+        hits = [t for t in transcripts if t.base_accession == base]
+        if not hits:
+            raise ValueError(tx("Line {n}: {acc} isn't a transcript of this gene in the table ({known}).", n=n,
+                                acc=acc, known=", ".join(t.accession for t in transcripts[:6])))
+        transcript = hits[0]
+        if "." in acc and transcript.accession != acc:
+            raise ValueError(tx("Line {n}: the table has {have}, not {acc}; the version matters for c. numbering.",
+                                n=n, have=transcript.accession, acc=acc))
+    else:
+        transcript = transcripts[0]
+    if transcript.cds is None:
+        raise ValueError(tx("Line {n}: {acc} is non-coding, so it has no c. numbering.", n=n, acc=transcript.accession))
+    ref = cdna.reference(fetch, transcript)
+    try:
+        x = cdna.c_to_genomic(ref, m.group("a"))
+        y = cdna.c_to_genomic(ref, m.group("b")) if m.group("b") else x
+    except ValueError as exc:
+        raise ValueError(tx("Line {n}: {why}", n=n, why=str(exc)))
+    minus = transcript.strand == "-"
+    flip = (lambda s: reverse_complement(s.upper())) if minus else (lambda s: s.upper())
+    a, b = min(x, y), max(x, y)
+    chrom = transcript.chrom[3:]
+    if m.group("sub_ref"):
+        if m.group("b"):
+            raise ValueError(tx("Line {n}: a substitution is at one position.", n=n))
+        return CoordEvent(n, line, "SNV", chrom, a, a, sequence=flip(m.group("sub_alt")), ref=flip(m.group("sub_ref")))
+    op, seq = m.group("op").lower(), m.group("seq").upper()
+    if op == "ins":
+        if b - a != 1 or not seq:
+            raise ValueError(tx("Line {n}: a c. insertion names the two bases it lies between (c.100_101insACGT; in "
+                                "an intron, both positions next to each other) and the inserted bases.", n=n))
+        return CoordEvent(n, line, "insertion", chrom, a, a, sequence=flip(seq))
+    if op == "delins":
+        if not seq:
+            raise ValueError(tx("Line {n}: delins needs the inserted bases.", n=n))
+        return CoordEvent(n, line, "delins", chrom, a, b, sequence=flip(seq))
+    kind = {"del": "deletion", "dup": "duplication", "inv": "inversion"}[op]
+    if seq and len(seq) != b - a + 1:
+        raise ValueError(tx("Line {n}: {bases} bases given for {positions:,} positions.", n=n, bases=len(seq),
+                            positions=b - a + 1))
+    return CoordEvent(n, line, kind, chrom, a, b, ref=flip(seq) if seq else "")
 
 
 def to_events(parsed, chrom, region, fetch, chrom_length):

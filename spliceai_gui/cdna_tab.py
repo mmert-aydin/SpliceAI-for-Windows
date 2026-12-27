@@ -276,7 +276,8 @@ class CdnaTab(QWidget):
                                             "inverted one)\n"
                                             "inversion chr17:17228330-17228462\n"
                                             "insertion chr17:17228330 ACGTACGT (inserted after that position)\n"
-                                            "NC_000017.11:g.17228330_17228462del"))
+                                            "NC_000017.11:g.17228330_17228462del\n"
+                                            "NM_000425.3:c.625C>A (HGVS c., on the gene's transcript)"))
         self.coords_edit.setMinimumHeight(90)
         v.addWidget(self.coords_edit)
         row = QHBoxLayout()

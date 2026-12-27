@@ -58,6 +58,7 @@ class TranscriptRow:
     exons: list = field(default_factory=list)       # [(start, end)] in transcript order, on `positions`
     positions: np.ndarray = None    # per column: the reference (or haplotype) position the row is placed by
     cds: tuple = None       # (first, last) column of the coding part, for an annotated transcript; UTRs are thinner
+    frame: tuple = None     # (first, last) column of the part read out of the reference's frame (a frameshift)
 
     @property
     def membership(self):
@@ -90,6 +91,7 @@ class TranscriptRow:
         f.given = None if self.given is None else self.given[::-1]
         f.blocks = [dataclasses.replace(b, first=n - 1 - b.last, last=n - 1 - b.first) for b in self.blocks]
         f.cds = None if self.cds is None else (n - 1 - self.cds[1], n - 1 - self.cds[0])
+        f.frame = None if self.frame is None else (n - 1 - self.frame[1], n - 1 - self.frame[0])
         return f
 
 
@@ -196,6 +198,12 @@ class ViewData:
                                   relative=t.relative, status=status, copies=copies))
             if group == "reference" and g.canonical.cds:
                 rows[-1].cds = self.columns_of(*g.canonical.cds)
+            elif group != "reference":
+                # Spec 17: drawn as translated -- the coding part thick, UTRs and what follows a new stop thin, a
+                # frameshifted stretch hatched.
+                parts = cdna_analysis.coding_parts(result, t, hap=group == "patient")
+                rows[-1].cds = self._part_columns([p["coding"] for p in parts], group == "patient") or (1, 0)
+                rows[-1].frame = self._part_columns([p["frame"] for p in parts], group == "patient")
             rows[-1].weak = "weak evidence" in cdna_analysis.evidence(t, result.settings)
         for alt in g.transcripts[1:]:
             exons = list(alt.exons) if alt.strand == "+" else list(reversed(alt.exons))
@@ -203,6 +211,22 @@ class ViewData:
             if alt.cds:
                 rows[-1].cds = self.columns_of(*alt.cds)
         return rows
+
+    def _part_columns(self, spans, on_hap):
+        """(first, last) column over positions spans [(lo, hi) or None] of the haplotype (on_hap) or the reference;
+        None if there is none in view."""
+        cols = []
+        for span in spans:
+            if span is None:
+                continue
+            if on_hap:
+                c = self._col_of_hap[max(span[0], 0):max(min(span[1] + 1, len(self._col_of_hap)), 0)]
+                c = c[c >= 0]
+                if len(c):
+                    cols += [int(c.min()), int(c.max())]
+            else:
+                cols += list(self.columns_of(*span))
+        return (min(cols), max(cols)) if cols else None
 
     def _row(self, name, group, rank, exons, identities, on_hap=False, relative=None, status=None, copies=()):
         row = TranscriptRow(name, group, rank, relative=relative, on_haplotype=on_hap, exons=list(exons),
