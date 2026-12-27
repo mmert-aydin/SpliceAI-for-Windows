@@ -450,7 +450,7 @@ wraps them to its own width; the Turkish texts are formal, including Inno's own
 (`[Messages]` in `messages-tr.isl`, which also fixes its Ready page naming
 "Sonraki" for the "Kur" button).
 
-**Unreleased (2026-12).**
+**1.2.2 (2026-12-27).**
 - **HGVS c. in "From coordinates"** (`coord_events.py`): `NM_000425.3:c.625C>A`, `c.625_627del`, `c.624_625insACG`, dup,
   inv, delins, intronic offsets and UTR positions, with or without the accession (without: the reference
   transcript). The transcript's own numbering and orientation are converted to the chromosome (bases complemented

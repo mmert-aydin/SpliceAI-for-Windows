@@ -751,6 +751,8 @@ TR = {
         '{row}: referansın bu ekzonu burada yok',
     "Line {n}: {gene} isn't the chosen gene ({known}).":
         'Satır {n}: {gene} seçili gen değil ({known}).',
+    "c. positions read on {acc}, the gene's reference transcript; for another transcript write its accession (NM_...).":
+        'c. konumları genin referans transkripti {acc} üzerinden okundu; başka bir transkript için erişim numarasını (NM_...) yazın.',
     'Show the full result':
         'Tam sonucu göster',
     'Show the short result':

@@ -26,9 +26,9 @@ without Linux, WSL or the command line.
 
 ## Download and install
 
-The Windows installer of version 1.2.1 is distributed on USB drives. From this
-page, the program is installed from the source code of version 1.2.0, which
-differs from 1.2.1 only in the DOI on the welcome notice. The previous
+The Windows installer of version 1.2.2 is distributed on USB drives. From this
+page, the program is installed from the source code of version 1.2.0 (older than 1.2.2, which
+adds the HGVS c. input, the translated-transcript drawing and the faster start). The previous
 installer (1.1.1) is available on the
 [releases page](https://github.com/mmert-aydin/SpliceAI-for-Windows/releases)
 and does not include Sequence to cDNA, the reference score database or the

@@ -219,6 +219,8 @@ def _hgvs_c(n, line, m, transcripts, fetch):
                       acc=acc, have=transcript.accession)
     else:
         transcript = transcripts[0]
+        note = tx("c. positions read on {acc}, the gene's reference transcript; for another transcript write its "
+                  "accession (NM_...).", acc=transcript.accession)
     if transcript.cds is None:
         raise ValueError(tx("Line {n}: {acc} is non-coding, so it has no c. numbering.", n=n, acc=transcript.accession))
     ref = cdna.reference(fetch, transcript)
